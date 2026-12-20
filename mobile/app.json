@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Noto Demo",
+    "slug": "noto-mobile-demo",
+    "scheme": "noto-demo",
+    "version": "0.1.0",
+    "platforms": ["android"],
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#FAF9F7",
+    "android": {
+      "package": "com.scoppergabbann.noto.demo",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive.png",
+        "backgroundColor": "#995021"
+      },
+      "softwareKeyboardLayoutMode": "resize",
+      "allowBackup": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FAF9F7",
+          "image": "./assets/wallet.png",
+          "imageWidth": 116
+        }
+      ]
+    ]
+  }
+}

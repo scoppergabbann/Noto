@@ -1,0 +1,107 @@
+# Noto Demo untuk Android
+
+Phase 07 menyediakan Beranda, Aktivitas, Dompet, alokasi dan anggaran untuk profil uji lokal pada mode development. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
+
+Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer dan alokasi juga tersedia. Investasi dan pembayaran kartu belum bisa disimpan. Tekan avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen. Saldo Beranda hanya menjumlahkan rekening IDR.
+
+## Membuka layar di HP
+
+Gunakan PowerShell di Windows. Instalasi di checkout ini sudah selesai. Untuk checkout baru, jalankan `npm.cmd ci` sekali dari folder `mobile` sebelum memulai Metro.
+
+```powershell
+Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto\mobile'
+npm.cmd start -- --go --clear
+```
+
+Hubungkan HP Android dan komputer ke Wi-Fi yang sama. Buka Expo Go yang mendukung SDK 58, pilih pemindai QR dan pindai kode dari terminal. Biarkan Metro berjalan selama pengujian. Tekan Ctrl+C untuk berhenti. Jika Metro dijalankan tanpa akses internet, gunakan `npm.cmd start -- --go --offline` dengan jaringan lokal yang bisa menjangkau komputer.
+
+Jika ikon roda gigi Expo Go menutupi avatar N, ketuk roda gigi, matikan **Tools button** di menu pengembang, lalu tutup menu. Ketuk N untuk membuka profil. Menu pengembang tetap bisa dibuka dengan menggoyangkan HP. [Panduan Expo](https://docs.expo.dev/tutorial/create-your-first-app/)
+
+## Mencoba Dompet di Phase 07
+
+Gunakan **Explore Demo** dan PIN uji. Contoh angka di bawah memakai profil demo baru pada Januari 2027. Bila data sudah berubah, periksa selisih terhadap saldo saat ini. Pertahankan profil yang sudah ada.
+
+1. Buka **Dompet → Ringkasan**. Pada profil baru, aset Rp28 juta, utang Rp2 juta dan kekayaan bersih Rp26 juta. Tren menampilkan hingga tujuh hari riwayat lokal. Ketuk IDR untuk melihat USD secara terpisah dan ketuk lagi untuk kembali ke IDR. Pilihan ini juga berlaku untuk input baru.
+2. Di **Aset → Tujuan dan alokasi**, cek Rp8 juta tersedia dan Rp3 juta bebas. Ketuk Bank A di Dana darurat, pilih **Ganti sumber**, Bank B lalu isi 1000000. Saldo kedua bank tetap. Sumber darurat berubah dari 4 dan 6 juta menjadi 3 dan 7 juta. Untuk mengubah tujuan, pilih **Pindah tujuan**. Untuk mengembalikan bagian ke saldo bebas, pilih **Bebaskan dana**.
+3. Coba **Transfer → Detail lainnya** dari Bank A ke Bank B senilai Rp1 juta tanpa biaya. Pilih Dana darurat untuk ikut memindahkan alokasi. Saldo bank menjadi 14 dan 11 juta. Dana darurat tetap Rp10 juta. Buka Aktivitas dan periksa transfer. Tahan **+ → Alokasi** untuk menambah tujuan baru atau mendanai tujuan yang sudah ada dari beberapa rekening atau sumber global.
+4. Ketuk **Anggaran bulanan** di Beranda atau Dompet. Pilih **Atur anggaran → Makan → Makan di luar**, isi 50000 lalu simpan. Catat pengeluaran Rp2.000 pada subkategori itu melalui **Detail lainnya**, pilih Kebutuhan harian sebagai sumber alokasi. Progres subkategori menjadi 4%. Beranda menghitung pengeluaran itu sekali. Coba bulan berikutnya untuk memeriksa bahwa batas tidak diteruskan. Isi batas 0 untuk menghapusnya.
+5. Di **Aset → Tambah rekening**, coba RDN dengan saldo awal 500000. Buka rekening, pilih **Cocokkan saldo → Kurangi**, isi 50000, tanggal dan alasan. Tinjau dampaknya sebelum menyimpan. Saldo menjadi Rp450.000. Coba arsipkan, lihat kembali lewat **Diarsipkan** dan periksa riwayat. Arsip menyembunyikan pilihan untuk transaksi baru. Saldo tetap dihitung sampai benar-benar dipindahkan atau dikoreksi.
+6. Coba **Utang** untuk melihat kewajiban, cadangan dan kekurangannya. Kunci, tutup dan buka ulang aplikasi. Periksa akses PIN, Beranda, Aktivitas dan Dompet. Jangan memakai data asli.
+
+RDN masuk kas satu kali. Nilai manual **Aset lain** masuk kekayaan bersih dan tidak bisa dibelanjakan. Aturan sementara memakai pengeluaran bulanan untuk progres kategori, tanpa rollover atau pembagian gaji. SQLite lokal versi 4 menambah jenis dan status arsip rekening. Aplikasi lama yang mengenal skema 3 tidak dapat membaca data versi 4.
+
+## Mencoba Aktivitas dan Quick Add di Phase 06
+
+1. Untuk mencocokkan angka uji, gunakan profil **Guided Setup** baru dengan saldo awal Rp10.000.000. Jika profil sudah ada, gunakan saldo saat ini sebagai patokan. Pertahankan data yang sudah ada.
+2. Dari Beranda ketuk **+**, pilih **Kopi**, masukkan 28 dan 000. Tambahkan nama kedai lalu simpan. Saldo menjadi Rp9.972.000. Ketuk transaksi di **Aktivitas → Daftar**, pilih **Edit transaksi**, kosongkan nominal dengan tanda × di kolom nominal, lalu isi 30 dan 000. Simpan perubahan. Periksa Rp9.970.000 di Beranda dan transaksi Rp30.000 pada tanggal yang sama di **Kalender**.
+3. Pada struk pilih **… → Hapus transaksi** lalu konfirmasi. Saldo kembali Rp10.000.000. Ketuk **Urungkan** sebelum menutup panel untuk mengembalikan transaksi dan saldo Rp9.970.000. Buka kembali aplikasi, masukkan PIN dan periksa Beranda, kedua tampilan Aktivitas dan riwayat perubahan pada struk.
+4. Coba pencarian nama kedai, catatan atau tag. Pencarian di Daftar mencakup semua bulan. Kalender mengikuti bulan yang dipilih. Filter jenis, rekening dan mata uang menyaring daftar. Ringkasan atas tetap menunjukkan total bulan dan mata uang yang dipilih.
+5. Pada struk, menu **…** juga bisa membuat draf duplikat atau menyimpan template. Setelah ada template, ketuk ikon bintang di samping jenis transaksi saat membuka **+**. Draf baru perlu disimpan tersendiri. Kunci aplikasi untuk memastikan template dan saran riwayat tersembunyi.
+6. Di **Detail lainnya**, coba favorit, tanggal, waktu, tag dan pembagian pengeluaran. Misalnya dari Rp50.000, isi Rp10.000 untuk Kopi, Rp20.000 untuk Makan dan Rp20.000 untuk Dana talangan. Catat penggantian lewat struk asal. Piutang berkurang tanpa menambah pemasukan. Pengembalian dana belanja sementara hanya untuk kategori dan bulan asal. Aturan lintas bulan serta cicilan belum diputuskan.
+7. Untuk transfer, buka **Explore Demo** dengan PIN lalu pilih dua rekening IDR berbeda. Hanya biaya yang mengurangi total kas. Guided Setup dan Start Fresh baru memiliki satu rekening. Kalkulator menghitung sesuai urutan tombol. Perkalian dan pembagian memakai bilangan bulat, hasil setengah unit dibulatkan naik ke rupiah atau sen terdekat.
+
+Lampiran privat belum tersedia. SQLite lokal diperbarui ke versi 3 untuk favorit dan template per profil. Versi aplikasi lama yang hanya mengenal skema 2 tidak dapat membuka database yang sudah diperbarui.
+
+## Mencoba Home di Phase 05
+
+1. Geser kartu ke kiri atau kanan, atau ketuk salah satu dari tiga indikator. Urutannya Saldo Kas, Kekayaan Bersih dan Tersedia untuk Belanja. Periksa juga saat terkunci.
+2. Ketuk mata dan masukkan PIN. Ketuk ikon informasi pada kartu untuk melihat rinciannya. Pada profil demo baru, saldo kas Rp28 juta, kekayaan bersih Rp26 juta, tersedia Rp8 juta dan bebas Rp3 juta. Perhitungan tersedia masih memakai kebijakan C sementara.
+3. Simpan pengeluaran IDR kategori Makan. Periksa perubahan saldo, anggaran dan aktivitas terakhir. Hanya beban kategori yang punya anggaran yang masuk ke grafik. Tarik Home ke bawah atau ketuk ikon muat ulang untuk membaca ulang SQLite saat terbuka.
+4. Gulir sampai bagian investasi. Dana yang disisihkan tetap bagian dari kas. Nilai portofolio belum tersedia. Kunci kembali dan periksa bahwa nominal, grafik, tanggal tagihan dan riwayat hilang.
+
+Contoh aktivitas dan tanggal tagihan ditambahkan hanya saat membuat profil Explore Demo baru. Profil yang sudah ada tetap memakai catatan sebelumnya tanpa pengisian ulang. Jika belum ada tanggal jatuh tempo, Home menyatakannya. Start Fresh menampilkan keadaan kosong.
+
+## Mencoba onboarding dan PIN
+
+1. Pilih **ID** di sudut kanan atas untuk Bahasa Indonesia. Pilih **Explore Demo** untuk contoh Januari 2027, **Start Fresh** untuk rekening kosong, atau **Guided Setup** untuk nama rekening dan saldo awal IDR. Dua profil terakhir mengikuti tanggal Jakarta. Tiap pilihan punya satu profil lokal. Ikon gembok menandai profil yang sudah dibuat.
+2. Buat PIN uji enam digit dan ketik ulang. Konfirmasi berhasil membuka profil. Di Home demo, periksa saldo Rp28 juta dan dana tersedia Rp8 juta. Tekan mata untuk mengunci, lalu ketuk lagi untuk membuka. Lima PIN salah memicu jeda satu menit per profil.
+3. Saat terkunci, coba simpan pengeluaran fiktif. Hanya nama rekening dan isian baru yang boleh terlihat. Periksa bahwa nominal dan catatan hilang setelah disimpan. Buka lagi dengan PIN untuk memeriksa perubahan saldo.
+4. Coba tab Wallet, tombol Kembali, pindah aplikasi dan buka ulang. Periksa juga tampilan aplikasi terbaru serta TalkBack. Proteksi layar diminta sejak awal dan bisa memblokir tangkapan layar di Expo Go. Jangan mengirim PIN.
+5. Melalui avatar N, coba **Ganti profil** atau **Keluar**. Keduanya menutup akses ke profil lama tanpa menghapus datanya. **Lupa PIN?** hanya menawarkan penghapusan data beserta PIN untuk Explore Demo dengan konfirmasi. Profil Fresh dan Guided tidak memiliki jalur pemulihan di tahap ini.
+
+Pengujian di Windows memakai Node.js 26.15.0 dengan `node:sqlite` dan `DatabaseSync.isTransaction`. Tes SQLite memakai database nyata. Tes sesi menyimulasikan SecureStore. Lihat [batas akses dan pemulihan](docs/PRIVACY.md).
+
+```powershell
+npm.cmd test -- --runTestsByPath tests/finance.test.ts tests/ledger.test.ts
+```
+
+## Build Android lokal
+
+Jalur ini memerlukan JDK yang kompatibel, Android SDK dan Platform Tools. Siapkan satu emulator yang sudah berjalan atau HP dengan USB debugging yang sudah diizinkan. Periksa alat dari PowerShell di `mobile/`.
+
+```powershell
+java -version
+adb devices
+npm.cmd run android
+```
+
+Perintah Android menjalankan `expo run:android` dan dapat membuat `mobile/android/` serta mengunduh dependensi build. Paket debug menggunakan ID `com.scoppergabbann.noto.demo` dan skema `noto-demo`. Expo Go memakai aplikasi host miliknya sendiri.
+
+## Pemeriksaan
+
+```powershell
+Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto\mobile'
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test
+npm.cmd run bundle:android -- --max-workers 2
+```
+
+Jest memakai preset Android dan membaca rute sebenarnya di `app/`. Ekspor Metro menghasilkan bundle Hermes di `dist/`. Pengujian tampilan, interaksi dan instalasi native memerlukan perangkat Android.
+
+Untuk memeriksa web, jalankan perintah berikut dari root Git.
+
+```powershell
+Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto'
+npm.cmd run typecheck -- --incremental false
+npm.cmd run lint
+npm.cmd test
+```
+
+## Versi dan batas proyek
+
+Lingkungan yang diuji memakai Node.js 26.15.0 dan npm 11.21.3. Lockfile mobile mengunci Expo 58.1.4, Expo Router 58.1.1, React Native 0.88.2, React 19.3.0 dan TypeScript 6.0.3. Gunakan npm di direktori aplikasi yang sedang dikerjakan. Web dan mobile memiliki lockfile terpisah.
+
+Demo memakai data sintetis saja. Simpan panduan di `docs/` dan gambar referensi di luar bundle. Untuk fase berikutnya, baca `AGENTS.md`, `PROGRESS.md` dan dokumen fase yang disetujui.
+
+Rujukan teknis tersedia di [Expo Router](https://docs.expo.dev/router/installation/), [Jest untuk Expo](https://docs.expo.dev/develop/unit-testing/) dan [lingkungan Android](https://docs.expo.dev/get-started/set-up-your-environment/).

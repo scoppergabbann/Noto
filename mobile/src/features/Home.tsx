@@ -1,0 +1,240 @@
+import { useRouter } from "expo-router";
+import { ActivityRow } from "./Activity";
+import { useEffect, useState } from "react";
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Icon } from "../ui/Art";
+import { Button, Card, Page, ProtectedAmount } from "../ui/components";
+import { locale } from "../ui/copy";
+import { useDemo } from "../ui/session";
+import { useAccess } from "../ui/access";
+import { color, font, shadow, ui } from "../ui/theme";
+import { BalanceDeck } from "./BalanceDeck";
+
+import { budgetCategories as categories } from "../../../shared/finance";
+
+function Budget() {
+  const { totals } = useAccess();
+  const { t, language, show } = useDemo();
+  const budget = totals?.budget;
+  const pct = budget && budget.limit > 0 ? Math.round((budget.used / budget.limit) * 100) : null;
+  const month =
+    totals &&
+    new Intl.DateTimeFormat(locale[language], {
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Jakarta",
+    }).format(new Date(totals.day));
+  const only =
+    budget?.categories.length === 1
+      ? categories.find((c) => budget.categories[0] === c)
+      : undefined;
+  return (
+    <Card>
+      <View style={styles.between}>
+        {totals ? (
+          <Button style={ui.row} onPress={() => show({ wallet: "budgets", currency: "IDR" })}>
+            <Text style={ui.heading}>{t.budget}</Text>
+            <Icon name="next" size={16} />
+          </Button>
+        ) : (
+          <Text style={ui.heading}>{t.budget}</Text>
+        )}
+        {month && <Text style={ui.body}>{month}</Text>}
+      </View>
+      {!totals ? (
+        <View style={ui.row}>
+          <ProtectedAmount />
+          <Text style={ui.body}>/</Text>
+          <ProtectedAmount />
+        </View>
+      ) : !budget ? (
+        <Text style={ui.body}>{t.noBudget}</Text>
+      ) : (
+        <>
+          <View style={styles.between}>
+            <Text style={ui.body}>{only ? t[only] : t.budgeted}</Text>
+            {pct !== null && (
+              <Text style={[ui.label, budget.used > budget.limit && styles.out]}>{pct}%</Text>
+            )}
+          </View>
+          <View style={styles.figures}>
+            <ProtectedAmount visible minor={budget.used} />
+            <Text style={ui.body}>/</Text>
+            <ProtectedAmount visible minor={budget.limit} />
+          </View>
+          {pct !== null && (
+            <View
+              testID="budget-chart"
+              style={styles.track}
+              accessibilityRole="progressbar"
+              accessibilityLabel={t.budget}
+              accessibilityValue={{ text: pct + "%" }}
+            >
+              <View
+                style={[
+                  styles.bar,
+                  { width: `${Math.min(100, Math.max(0, pct))}%` },
+                  budget.used > budget.limit && styles.excess,
+                ]}
+              />
+            </View>
+          )}
+          {budget.used > budget.limit && <Text style={[ui.label, styles.out]}>{t.overBudget}</Text>}
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Bills() {
+  const { totals } = useAccess();
+  const { language, t } = useDemo();
+  const bill = totals?.bill;
+  const due =
+    bill && totals
+      ? (bill.date < totals.day ? t.pastDue : t.due).replace(
+          "{date}",
+          new Intl.DateTimeFormat(locale[language], {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "Asia/Jakarta",
+          }).format(new Date(bill.date)),
+        )
+      : null;
+  return (
+    <Card>
+      <View style={styles.between}>
+        <View style={[ui.row, styles.billLabel]}>
+          <View style={styles.billIcon}>
+            <Icon name="payment" tint={color.action} />
+          </View>
+          <View style={[styles.shrink, { minWidth: 0 }]}>
+            <Text style={ui.heading}>{t.bills}</Text>
+            {!!totals && (
+              <Text style={ui.body}>{due ?? (totals.debt ? t.unknownDue : t.noBills)}</Text>
+            )}
+          </View>
+        </View>
+        {(!totals || bill) && <ProtectedAmount visible minor={bill?.amount} />}
+      </View>
+    </Card>
+  );
+}
+
+function Activity() {
+  const { t } = useDemo();
+  const { totals } = useAccess();
+  const router = useRouter();
+  return (
+    <Card>
+      <View style={styles.between}>
+        <Text style={ui.heading}>{t.history}</Text>
+        {totals && (
+          <Button style={{ marginVertical: -10 }} onPress={() => router.navigate("/activity")}>
+            <Text style={ui.link}>{t.all}</Text>
+          </Button>
+        )}
+      </View>
+      {!totals ? (
+        <View style={ui.row}>
+          <Icon name="lock" size={17} tint={color.muted} />
+          <Text style={[ui.body, ui.grow]}>{t.lockedHistory}</Text>
+        </View>
+      ) : totals.recent.length ? (
+        totals.recent.map((row) => <ActivityRow key={row.id} row={row} recent />)
+      ) : (
+        <Text style={ui.body}>{t.noHistory}</Text>
+      )}
+    </Card>
+  );
+}
+
+function Investments() {
+  const { totals } = useAccess();
+  const { t } = useDemo();
+  return (
+    <Card>
+      <View style={ui.row}>
+        <Icon name="investment" tint={color.action} />
+        <Text style={[ui.heading, ui.grow]}>{t.investments}</Text>
+      </View>
+      {totals && totals.investmentAllocation !== null && (
+        <View style={styles.between}>
+          <Text style={ui.body}>{t.setAside}</Text>
+          <ProtectedAmount visible minor={totals.investmentAllocation} />
+        </View>
+      )}
+      <Text style={ui.body}>{totals ? t.noPortfolio : t.privateSection}</Text>
+    </Card>
+  );
+}
+
+export function Home() {
+  const { t, language, show } = useDemo();
+  const { totals, refresh } = useAccess();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < (language === "id" ? 430 : 355);
+  const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => {
+    if (!refreshing) return;
+    const timer = setTimeout(() => {
+      if (totals) refresh();
+      setRefreshing(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [refreshing, refresh, totals]);
+  return (
+    <Page refreshing={refreshing} onRefresh={totals ? () => setRefreshing(true) : undefined}>
+      <BalanceDeck />
+      <View style={[ui.row, fontScale > 1.5 && styles.stack]}>
+        {(["income", "expense", "transfer"] as const).map((kind) => (
+          <Button
+            key={kind}
+            onPress={() => show(kind === "transfer" && !totals ? "privacy" : kind)}
+            style={[styles.action, compact && styles.vertical, fontScale > 1.5 && styles.wide]}
+          >
+            <Icon name={kind} tint={color.action} size={20} />
+            <Text style={styles.actionLabel}>{t[kind]}</Text>
+          </Button>
+        ))}
+      </View>
+
+      <Budget />
+      <Bills />
+      <Activity />
+      <Investments />
+    </Page>
+  );
+}
+
+const styles = StyleSheet.create({
+  figures: { ...ui.row, flexWrap: "wrap" },
+  track: { height: 10, backgroundColor: color.line, borderRadius: 6, overflow: "hidden" },
+  bar: { height: "100%", backgroundColor: color.progress, borderRadius: 6 },
+  excess: { backgroundColor: color.negative },
+  out: { color: color.negative },
+  shrink: { flexShrink: 1 },
+  billLabel: { maxWidth: "100%", flexShrink: 1 },
+  stack: { flexDirection: "column", alignItems: "stretch" },
+  action: {
+    flex: 1,
+    flexDirection: "row",
+    gap: 5,
+    paddingHorizontal: 4,
+    paddingVertical: 10,
+    backgroundColor: color.paper,
+    ...shadow,
+  },
+  actionLabel: {
+    color: color.ink,
+    fontFamily: font.bold,
+    fontSize: 13,
+    textAlign: "center",
+    flexShrink: 1,
+  },
+  vertical: { flexDirection: "column" },
+  wide: { flex: 0, flexDirection: "row" },
+  billIcon: { ...ui.center, width: 42, height: 42, borderRadius: 21, backgroundColor: color.sand },
+  between: { ...ui.row, justifyContent: "space-between", flexWrap: "wrap" },
+});

@@ -1,0 +1,156 @@
+# Progres Noto Mobile
+
+## Phase 01 · Persiapan Android
+
+Basis lokal `main` pada `b2b341bffefcbc0761afa2fba45841265905ffa2`. Layar awal Noto Demo tersedia di `app/index.tsx` melalui Expo Router. Identitas demo khusus Android memakai paket `com.scoppergabbann.noto.demo`. Panduan mencoba ada di [README](README.md).
+
+Panduan proyek berasal dari kit lokal di root Git. Template `noto-financial-engine` disalin ke `.agents/skills/noto-financial-engine/SKILL.md`. Penemuan otomatis skill pada sesi berikutnya belum diuji. Panduan desain eksternal belum dipasang. Referensi layar awal memakai pilihan C dari `visuals/brand.png` dan `docs/DESIGN.md`.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Web sebelum dan sesudah | Typecheck lulus, 54 tes lulus, lint 0 error dan 23 peringatan lama. Build Next.js dan akses layanan di luar pemeriksaan ini. |
+| Isolasi TypeScript | `tsc --showConfig` awalnya memasukkan 3 berkas mobile ke web. Setelah penambahan `mobile` di `exclude` root, jumlahnya 0. |
+| Mobile | Typecheck strict, lint, 1 smoke test rute awal dan `npm ls --all` lulus. React DOM dikunci pada 19.3.0 untuk menyamai React. |
+| Instalasi | `npm install` selesai. `npm ci --dry-run --offline` lulus. npm memberi peringatan paket usang dan skrip instalasi opsional @parcel/watcher. |
+| Android | Ekspor Hermes lulus. Metro lokal mengembalikan HTTP 200 untuk manifest dan bundle pengembangan Android. Expo CLI offline memberi peringatan resolusi aset manifest. Layar memakai komponen native dan font sistem. |
+| Expo Go di HP Android | Pemilik berhasil membuka layar awal. Tangkapan layar menunjukkan logo dompet, nama Noto dan slogan tampil utuh di tengah layar dalam orientasi potret. |
+| Build native | Build dan instalasi APK mandiri belum diuji. JDK, Android SDK dan adb belum terdeteksi saat pemeriksaan lokal. |
+
+Perubahan web terbatas pada pengecualian TypeScript. Bila perlu membatalkan fase ini, simpan pekerjaan baru di tempat terpisah terlebih dahulu, kemudian keluarkan berkas fase 01 dan pulihkan hanya entri `exclude` terkait setelah memeriksa diff. Pertahankan kit lokal dan pekerjaan pengguna.
+
+## Phase 02 · Sistem desain dan navigasi
+
+Home menggunakan D2 kiri, ikon dan splash mengikuti C Wallet kanan. Ketuk + untuk input pengeluaran, tahan atau buka pemilih jenis untuk grid enam aksi. Avatar membuka profil dengan pilihan EN/ID dan IDR/USD selama sesi, serta contoh komponen khusus development. Pemasukan dan pengeluaran memakai isian sementara. Saldo dan riwayat tersamarkan, modul lanjutan menunjukkan status kesiapannya. Penyimpanan dan PIN mengikuti fase masing-masing.
+
+Perubahan berada di `mobile/` pada `app/`, `src/ui/`, `src/features/`, `assets/`, `tests/`, konfigurasi Expo, manifest dan lockfile npm serta panduan proyek. Acuan mencakup `docs/DESIGN.md`, gambar home, brand dan quick-add dari kit. Panduan antislop, antislop-ui, antislop-human, antislop-layoutmobile dan antislop-copywriting dibaca dari [sumber publik](https://github.com/miqdadbadjuber/anti-slop/tree/b55523b626725130996c0b8955fead742b43d0fc/skills) tanpa instalasi.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Mobile | Typecheck strict, lint, sembilan tes Jest Android, `npm ls --all` dan ekspor Hermes lulus. Konfigurasi prebuild memuat ikon adaptif dan splash gading. |
+| Interaksi | Simulasi rute, riwayat Kembali, tutup panel, ketuk dan tahan, aksi aksesibilitas, inset bawah, keyboard, reduced motion, background dan format nominal lulus. Panel menyembunyikan kontrol latar dari pohon aksesibilitas. |
+| Visual | Pratinjau React Native Web terisolasi di lebar 360 dan 412 piksel, EN/ID, skala teks normal dan simulasi 200%. Kartu, tombol +, panel dan navigasi diperiksa. Kombinasi teks isi pada gading dan teks terang pada gradasi kartu memiliki rasio kontras minimum masing-masing 5,76 dan 8,40. |
+| Web | Typecheck dan 54 tes lulus. Lint tetap 0 error dan 23 peringatan. |
+| Expo Go di HP Android | Empat tangkapan layar dari pemilik memperlihatkan Home D2 dalam bahasa Inggris, nominal dan riwayat terkunci, navigasi bawah, Quick Add saat kosong dan setelah input sembilan digit, serta enam jenis transaksi dalam dua kolom. Seluruh keypad dan keterangan pratinjau terlihat di atas navigasi sistem. |
+| Pemeriksaan profil | Tombol Tools Expo Go menutupi avatar N pada Home. Langkah menyembunyikannya tercantum di README. Akses profil dan pergantian bahasa di HP masih perlu diverifikasi. |
+| Verifikasi tersisa | Tangkapan layar belum mengonfirmasi tombol Kembali, keyboard sistem saat mengisi catatan, TalkBack, ikon launcher atau splash native. |
+
+Cara mencoba ada di [README](README.md). Setelah memulai ulang Metro, uji empat tab, avatar, dua gestur + dan tombol Kembali. Untuk membatalkan perubahan, gunakan salinan Phase 01 bila tersedia dan tinjau per berkas karena implementasi mobile masih belum dilacak Git.
+
+## Phase 03 · SQLite dan mesin keuangan
+
+Pemilik menyetujui Phase 03 setelah mencoba tampilan di HP. Kartu geser tetap pada Phase 05. Mesin TypeScript murni ada di `shared/finance/`. SQLite, migrasi dan data contoh berada di `mobile/src/data/`. Perubahan mobile lainnya mencakup konfigurasi Metro, paket npm dan lockfile, profil development, teks EN/ID, tes dan README.
+
+Jurnal menyimpan revisi per pemilik dan ID transaksi. Edit memakai versi yang diharapkan. Pembalikan menyisakan riwayat. Pengulangan perintah yang sama mengembalikan versi lama tanpa mengubah saldo lagi. Setiap penulisan jurnal dan rincian alokasi divalidasi bersama sebelum commit. Ringkasan memakai tanggal kalender pembukuan, rupiah utuh atau sen USD. Kekayaan bersih di fase ini mencakup kas dan utang per mata uang. Aset investasi serta kurs menunggu modul terkait.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Alokasi gabungan | Kas Rp28 juta, dana terlindungi Rp18 juta, cadangan Rp2 juta dan kebutuhan Rp5 juta menghasilkan Rp8 juta tersedia dan Rp3 juta bebas. Kebijakan C masih sementara. Hasil negatif tetap terlihat dalam perhitungan. |
+| Cicilan 12 bulan | Januari mencatat belanja Rp12 juta. Februari mencatat belanja Rp0, beban Rp1 juta dan kas keluar Rp1 juta. Setelah pembayaran Rp400 ribu, cadangan tersisa Rp600 ribu. Setelah 12 pembayaran, kas Rp8 juta dan utang Rp0. Sisa pembulatan masuk angsuran terakhir. |
+| SQLite nyata di Windows | 11 tes memakai file sementara dengan Node.js 26.15.0 dan SQLite 3.54.1. Termasuk migrasi v1 ke v2, migrasi gagal, buka ulang, proses berhenti sebelum commit, kegagalan di tengah alokasi, rollback otomatis, retry, isolasi pemilik dan reset yang gagal. |
+| Mobile | 31 tes lulus termasuk 11 tes SQLite. Tes profil memakai layanan tiruan untuk gagal buka, coba lagi dan konfirmasi reset. Typecheck, lint mobile dan shared, pemeriksaan dependensi serta ekspor Android development dan Hermes lulus. Penanda nama database, contoh rekening dan skema hanya ditemukan pada bundle development. |
+| Web | 54 tes dan typecheck lulus. Lint tetap 0 error dan 23 peringatan lama. Tidak menjalankan web, build Next.js atau layanan live. |
+
+Cara mencoba lewat profil dan perintah pengujian ada di [README](README.md). Belum ada uji SQLite native di HP untuk fase ini. Data demo tidak terenkripsi. Pemutaran ulang seluruh jurnal secara sinkron dibatasi untuk contoh kecil. Uji kinerja, enkripsi dan pemulihan wajib sebelum penggunaan riil. Aturan refund lintas bulan perlu dikonfirmasi. Quick Add belum menyimpan transaksi dan nilai tersimpan tetap terkunci.
+
+Untuk kembali ke Phase 02, hentikan Metro dan pulihkan hanya berkas Phase 03 dari salinan sebelumnya bila tersedia. Tinjau perubahan per berkas karena folder mobile dan shared belum dilacak Git. Pertahankan file database terpisah dan hindari penurunan versi skema. Reset pada profil hanya mengganti data sintetis.
+
+## Phase 04 · Onboarding, demo dan PIN
+
+Persetujuan diterima setelah Phase 03. Tiga profil uji terpisah, PIN enam digit, tombol mata, pembatasan percobaan, kunci saat aplikasi masuk latar belakang, ganti profil, keluar dan hapus khusus Explore Demo sudah tersedia. Layar mengikuti acuan `visuals/privacy.png`, panduan desain proyek dan panduan anti-slop yang dibaca pada fase sebelumnya. Login Google dan impor belum aktif.
+
+Perubahan mencakup `app/_layout.tsx`, `src/features/` untuk halaman awal, PIN, Home, profil dan Quick Add, `src/ui/` untuk tampilan dan navigasi, `src/data/` untuk kontrol akses dan pemisahan profil, `shared/finance/model.ts` untuk kategori pemasukan, konfigurasi Jest, dependensi npm, tes dan dokumentasi. Status penyimpanan lama di profil diganti dengan akses sesi dan konfirmasi hapus demo. Data Phase 03 tetap terpisah dari profil baru.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Mobile | 37 tes lulus. Termasuk PIN salah dan benar, konfirmasi gagal, jeda lintas sesi, cold start, tautan langsung ke Wallet, tab dan Kembali, background, logout, pergantian profil, penghapusan demo, input terkunci dan saldo awal. |
+| Batas bukti | SQLite nyata di Windows melalui Node. Penyimpanan aman disimulasikan di tes. Perangkat Android, Android Keystore, perlindungan layar aplikasi terbaru dan TalkBack native belum diuji. |
+| Tampilan | Pratinjau React Native Web terisolasi pada 360 dan 412 dp, EN/ID serta simulasi skala 200%. Ukuran saldo disesuaikan setelah uji huruf besar. |
+| Build | Typecheck, lint mobile dan shared, dependensi, ekspor Android development dan Hermes lulus. Pemeriksaan akhir hanya menemukan penanda nama DB, rekening contoh dan skema di bundle development. |
+| Web | 54 tes dan typecheck lulus. Lint tetap 0 error dan 23 peringatan lama. Tidak menjalankan aplikasi web atau mengakses Supabase. |
+
+Lihat [README](README.md) untuk mencoba, serta [PRIVACY](docs/PRIVACY.md) untuk batas demo. Pengembalian ke Phase 03 memerlukan salinan sumber dan lockfile sebelumnya karena mobile belum dilacak Git. Pertahankan SQLite dan SecureStore. Jangan memakai versi antarmuka lama untuk membuka data profil baru.
+
+## Phase 05 · Home
+
+Home mengikuti D2 kiri di `visuals/home.png`. `src/features/BalanceDeck.tsx` memuat tiga kartu geser dengan indikator yang dapat diketuk, tombol mata dan rincian perhitungan. `src/features/Home.tsx` menampilkan anggaran kategori terpilih, tanggal tagihan yang tercatat, tiga transaksi terakhir dan dana yang disisihkan untuk investasi. Kepemilikan investasi belum tersedia. Pemasukan dan pengeluaran tetap terhubung ke SQLite. Transfer masih pratinjau sesuai Phase 06.
+
+`src/data/home.ts` membaca proyeksi jurnal setelah verifikasi. Perubahan lain meliputi kontrol akses dan refresh, komponen UI, panel, terjemahan, data contoh, tes serta `shared/finance/model.ts` dan `summary.ts` untuk tanggal jatuh tempo opsional dan sisa tagihan. Tanggal beban cicilan tidak dianggap sebagai tanggal tagihan. Tidak ada dependensi baru atau perubahan struktur tabel. Data pengguna lama tidak diisi ulang.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Keuangan | Demo baru menghasilkan kas Rp28 juta, kekayaan bersih Rp26 juta, tersedia Rp8 juta dan bebas Rp3 juta. Beban kategori Makan Rp280 ribu dari Rp1 juta menjadi Rp300 ribu setelah pengeluaran Rp20 ribu. Pengulangan transaksi dan tambahan input USD tidak mengubah hasil IDR itu. |
+| Mobile | 41 tes lulus, termasuk pergeseran dan indikator, rincian, privasi grafik dan riwayat, profil kosong, tanggal tagihan dan pembayaran parsial, muat ulang serta gagal baca. Typecheck dan lint mobile serta shared lulus. |
+| Tampilan | Pratinjau React Native Web terisolasi pada 360 dan 412 dp, EN/ID, termasuk simulasi skala 200%, nominal 15 digit dan gulir sampai investasi. Lebar baris tagihan diperbaiki. Gestur dan TalkBack native di HP masih perlu diperiksa. |
+| Bundle | Ekspor Android development dan Hermes lulus. Nama DB, skema dan penanda data demo hanya ditemukan dalam bundle development. Java dan adb tidak ditemukan. |
+| Web | Typecheck dan 54 tes lulus. Lint tetap 0 error dan 23 peringatan lama. Aplikasi web dan Supabase tidak dijalankan. |
+
+Cara mencoba di [README](README.md). Untuk kembali ke Phase 04, gunakan salinan sumber sebelum Phase 05 jika tersedia, tinjau per berkas dan pertahankan SQLite serta SecureStore. Folder mobile dan shared masih belum dilacak Git.
+
+## Phase 06 · Aktivitas dan Quick Add
+
+`app/activity.tsx`, `src/features/Activity.tsx` dan `Receipt.tsx` menyediakan Daftar, Kalender, pencarian, filter, struk, edit, konfirmasi hapus, Urungkan dan riwayat revisi. Beranda menampilkan tiga baris terbaru dari sumber yang sama. `QuickAdd.tsx` mendukung pemasukan, pengeluaran, transfer beserta biaya, kalkulator, pembagian, favorit, saran kedai, template serta duplikasi draf. Panel, penguncian sesi, kartu kekayaan bersih, tombol dan teks EN/ID ikut diperbarui.
+
+`src/data/` mengelola akses, proyeksi, kalkulator dan jurnal lokal. Migrasi SQLite 3 menambah tabel `shortcuts` per profil untuk favorit dan template. `shared/finance/model.ts` dan `summary.ts` memisahkan piutang talangan, penggantian, pemasukan dan arus kas. Tidak ada paket baru.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Kopi | Dari Rp10.000.000, simpan Rp28.000 dua kali dengan ID sama menghasilkan satu transaksi dan kas Rp9.972.000. Edit Rp30.000 menghasilkan Rp9.970.000, hapus Rp10.000.000 dan Urungkan Rp9.970.000. File SQLite sementara ditutup dan dibuka ulang di setiap tahap. Setelah PIN, data Beranda, Daftar dan Kalender cocok. Sesi dan SecureStore disimulasikan. |
+| Integritas dan privasi | Uji antarmuka meliputi struk, edit, hapus, Urungkan, transfer, favorit, pembagian, talangan, template dan draf. Uji SQLite mencakup penolakan revisi usang, batas pengembalian, retry, transfer terkunci dan migrasi dari versi 2 saat reset demo sebelum unlock. Profil lain tetap utuh. |
+| Mobile | 48 tes lulus di 4 suite. Typecheck serta lint mobile dan shared lulus. |
+| Tampilan | Pratinjau terisolasi React Native Web 360 dan 412 dp, EN/ID, skala 100% dan 200%. Lebar Kalender diperbaiki agar tujuh kolom tampil. Belum diuji di perangkat Android, termasuk keyboard, TalkBack dan gestur. |
+| Bundle | Ekspor Android development dan Hermes lulus. Nama database, penanda data contoh dan skema hanya ditemukan pada bundle development. Java dan adb tidak terdeteksi. Tidak ada APK yang dipasang. |
+| Web | 54 tes dan typecheck lulus. Lint 0 error dan 23 peringatan lama. Tidak menjalankan aplikasi web, mengakses Supabase, atau menggunakan data asli. |
+
+Perintah PowerShell dari `mobile/` untuk memeriksa hasil lokal
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --no-verbose
+$env:EXPO_NO_TELEMETRY='1'
+$env:EXPO_NO_DOTENV='1'
+$env:EXPO_OFFLINE='1'
+$env:CI='1'
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase06-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase06-release
+```
+
+[Cara mencoba dan pemeriksaan web](README.md). Demo masih memakai SQLite tanpa enkripsi. Lampiran privat belum aktif. Pengembalian dana belanja dibatasi ke kategori asal pada bulan yang sama. Kebijakan lintas bulan dan cicilan masih terbuka. Penggantian talangan mengurangi piutang. Investasi, pembayaran kartu dan alokasi belum bisa disimpan.
+
+Folder mobile dan shared masih belum dilacak Git. Untuk kembali ke Phase 05, pertahankan berkas SQLite dan SecureStore saat ini. Gunakan salinan sumber dan data uji versi 2 yang sesuai di lingkungan terpisah bila tersedia. Kode Phase 05 menolak skema 3. Jangan menurunkan nomor skema secara manual.
+
+## Phase 07 · Dompet, alokasi dan anggaran
+
+Rute `app/wallet.tsx` kini membuka `src/features/Wallet.tsx`. Ringkasan memuat tren hingga tujuh hari berdasarkan riwayat lokal, komposisi aset dan rasio utang. Aset dan Utang membuka rincian. `WalletSheet.tsx` dan `WalletParts.tsx` menangani pembuatan rekening, pencocokan saldo dengan alasan serta pratinjau, arsip dan aktivasi kembali, alokasi, dan anggaran. Beranda, Aktivitas, struk, Quick Add, sesi PIN serta teks EN/ID ikut diperbarui. Acuan memakai `visuals/wallet.png`, panduan desain dan empat panduan anti-slop yang dibaca pada fase sebelumnya.
+
+Migrasi lokal SQLite 4 di `src/data/schema.ts` menambah jenis dan status arsip. `ledger.ts` menyimpan rekening dan saldo awal secara atomik, serta menolak perubahan saldo berdasarkan data lama. `access.ts` membatasi akses sesuai profil dan PIN. `home.ts`, data contoh serta `shared/finance/model.ts` dan `summary.ts` memisahkan aset nonkas, alokasi, kewajiban dan progres kategori. Tidak ada dependensi baru.
+
+| Pemeriksaan | Bukti |
+|---|---|
+| Kontrak alokasi | Kas awal Rp28 juta, aset bersih Rp26 juta, tersedia Rp8 juta dan bebas Rp3 juta. Skenario independen dalam FINANCE §3 lulus, termasuk belanja Rp200 ribu dari kebutuhan, pembayaran Rp2 juta dari cadangan dalam tes mesin, penolakan alokasi Rp4 juta dan deteksi kekurangan sumber. |
+| Sumber dan transfer | Uji UI memindahkan sumber darurat Rp1 juta dari Bank A ke B. Saldo tetap 15 dan 10 juta, sumber menjadi 3 dan 7 juta. Transfer bertanda Rp1 juta sesudahnya memberi saldo 14 dan 11 juta dan sumber 2 dan 8 juta. Pengeluaran tidak bertambah. |
+| Rekonsiliasi | Uji UI membuka RDN Rp500 ribu, mengoreksi turun Rp50 ribu dengan alasan, lalu mengarsipkan. Riwayat tetap tersedia. Uji SQLite terpisah memeriksa aset nonkas, penolakan duplikasi dan koreksi yang sudah usang. Saldo awal dan koreksi tidak menambah pemasukan, beban atau arus kas. |
+| Anggaran | Batas Makan di luar Rp50 ribu, pemakaian Rp2 ribu menghasilkan 4%. Induk Makan menghitungnya sekali. Batas tidak diteruskan ke bulan berikutnya. Batas 0 menghapus pengaturan. |
+| Sesi offline | PIN, tambah kopi Rp28 ribu, edit Rp30 ribu, hapus, Urungkan, transfer, alokasi dan anggaran. Setelah file SQLite ditutup dan sesi dibuat ulang, PIN wajib. Kas Rp27.970.000, kekayaan bersih Rp25.970.000, tersedia Rp6.970.000 dan bebas Rp2 juta. Data Aktivitas dan Dompet cocok. Migrasi profil terkunci versi 3 mempertahankan saldo dan favorit. SecureStore disimulasikan. |
+| Regresi | 55 tes mobile dan 54 tes web lulus. Typecheck keduanya serta lint mobile dan shared lulus. Lint web tetap 0 error dan 23 peringatan lama. Dua tes UI lama yang mengharapkan placeholder Dompet dan alokasi diperbarui untuk fitur aktif. |
+| Tampilan dan bundle | Simulasi React Native Web terisolasi 360/412 dp, EN/ID dan skala 100%/200%. Kontrol mata dan mata uang dipindah agar motif terbaca. Ekspor development dan Hermes berhasil. Penanda demo, nama DB dan skema hanya terdeteksi di development. Java dan adb tidak ditemukan. Belum diuji di HP, termasuk TalkBack, keyboard, dan restart native. |
+
+Perintah PowerShell dari `mobile/`
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --no-verbose
+$env:EXPO_NO_TELEMETRY='1'
+$env:EXPO_NO_DOTENV='1'
+$env:EXPO_OFFLINE='1'
+$env:CI='1'
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase07-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase07-release
+```
+
+[Cara mencoba di Expo Go dan menjalankan pemeriksaan web](README.md). Asumsi demo memasukkan RDN ke kas satu kali. Saldo rekening arsip tetap dihitung. Nilai aset lain diisi manual dan tidak dapat dibelanjakan. Beranda tetap IDR. Kebijakan C dan dasar Monthly Expense untuk anggaran masih sementara. SQLite belum terenkripsi. Pembayaran kartu belum aktif di layar. Data sintetis saja, tanpa menjalankan web, mengakses Supabase, commit atau push.
+
+Folder mobile dan shared belum dilacak Git. Untuk kembali ke Phase 06, gunakan salinan sumber dan data uji skema 3 yang sesuai di lingkungan terpisah bila tersedia. Pertahankan SQLite versi 4 serta SecureStore yang sekarang. Versi lama menolak skema 4.
+
+Phase 08 menunggu persetujuan pemilik.

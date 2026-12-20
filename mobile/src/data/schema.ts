@@ -1,0 +1,83 @@
+import { check } from "../../../shared/finance";
+
+type Value = string | number | null;
+export interface Database {
+  isInTransactionSync(): boolean;
+  execSync(sql: string): void;
+  runSync(sql: string, ...args: Value[]): unknown;
+  getAllSync<T>(sql: string, ...args: Value[]): T[];
+}
+
+// All work on this connection is synchronous, including validation before commit.
+export function atomic<T>(db: Database, work: () => T): T {
+  db.execSync("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    db.execSync("COMMIT");
+    return result;
+  } catch (error) {
+    // Some failures end the transaction inside SQLite.
+    if (db.isInTransactionSync()) db.execSync("ROLLBACK");
+    throw error;
+  }
+}
+
+export const migrations = [
+  `CREATE TABLE accounts (
+   owner TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+   currency TEXT NOT NULL CHECK(currency IN ('IDR','USD')),
+   PRIMARY KEY(owner,id)
+ );`,
+  `CREATE TABLE journal (
+   sequence INTEGER PRIMARY KEY,
+   owner TEXT NOT NULL, event_id TEXT NOT NULL,
+   version INTEGER NOT NULL CHECK(version>0),
+   state TEXT NOT NULL CHECK(state IN ('posted','reversed')),
+   source TEXT NOT NULL CHECK(source IN ('demo','local')),
+   recorded_at TEXT NOT NULL, day TEXT NOT NULL,
+   currency TEXT NOT NULL CHECK(currency IN ('IDR','USD')),
+   account TEXT, destination TEXT, reference TEXT,
+   details TEXT NOT NULL,
+   UNIQUE(owner,event_id,version),
+   FOREIGN KEY(owner,account) REFERENCES accounts(owner,id),
+   FOREIGN KEY(owner,destination) REFERENCES accounts(owner,id)
+ );
+ CREATE INDEX journal_by_day ON journal(owner,day);
+ CREATE TABLE allocations (
+   owner TEXT NOT NULL, event_id TEXT NOT NULL, version INTEGER NOT NULL,
+   side TEXT NOT NULL CHECK(side IN ('fromFund','toFund')),
+   goal TEXT NOT NULL, bucket TEXT NOT NULL CHECK(bucket IN ('protected','spendable','reserve')),
+   account TEXT,
+   PRIMARY KEY(owner,event_id,version,side),
+   FOREIGN KEY(owner,event_id,version) REFERENCES journal(owner,event_id,version) ON DELETE CASCADE,
+   FOREIGN KEY(owner,account) REFERENCES accounts(owner,id)
+ );
+ CREATE TABLE budgets (
+   owner TEXT NOT NULL, month TEXT NOT NULL, category TEXT NOT NULL,
+   currency TEXT NOT NULL CHECK(currency IN ('IDR','USD')),
+   amount INTEGER NOT NULL CHECK(amount>=0),
+   PRIMARY KEY(owner,month,category,currency)
+ );`,
+  `CREATE TABLE shortcuts (
+    owner TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('favorite','template')),
+    id TEXT NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY(owner,kind,id)
+  );`,
+  `ALTER TABLE accounts ADD COLUMN type TEXT CHECK(type IN ('bank','cashAccount','ewallet','rdn','asset'));
+   ALTER TABLE accounts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1));
+   UPDATE accounts SET type=CASE id WHEN 'cash' THEN 'cashAccount' WHEN 'wallet' THEN 'ewallet' WHEN 'usd' THEN 'cashAccount' ELSE 'bank' END;`,
+] as const;
+
+export function migrate(db: Database) {
+  db.execSync("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;");
+  atomic(db, () => {
+    const [{ user_version: version }] = db.getAllSync<{ user_version: number }>(
+      "PRAGMA user_version",
+    );
+    check(version >= 0 && version <= migrations.length, "Unsupported database version");
+    for (let i = version; i < migrations.length; i++) {
+      db.execSync(migrations[i]);
+      db.execSync("PRAGMA user_version=" + (i + 1));
+    }
+  });
+}
