@@ -308,7 +308,7 @@ function Content({ totals }: { totals: Totals }) {
   );
 }
 
-function Trend({
+export function Trend({
   book,
   day,
   currency,

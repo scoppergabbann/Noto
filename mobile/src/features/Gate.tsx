@@ -213,6 +213,8 @@ export function Gate({ children }: { children: ReactNode }) {
       device.shortcut(kind, id, enabled);
       reload();
     },
+    savedMonth: (month, currency) => device.savedMonth(month, currency),
+    saveMonth: (month, currency) => device.saveMonth(month, currency),
     wallet(command) {
       device.wallet(command);
       if (reload())

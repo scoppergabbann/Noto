@@ -23,6 +23,8 @@ export type Access = {
   remove: (target: Target) => void;
   undo: (target: Target) => void;
   shortcut: LocalAccess["shortcut"];
+  savedMonth: LocalAccess["savedMonth"];
+  saveMonth: LocalAccess["saveMonth"];
   wallet: LocalAccess["wallet"];
   gold: LocalAccess["gold"];
   stock: LocalAccess["stock"];

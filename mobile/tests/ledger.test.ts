@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Entry, summarize } from "../../shared/finance";
+import { type Entry, summarize, monthlyInsights } from "../../shared/finance";
 import { demoBook, demoOwner } from "../src/data/demo";
 import { Ledger, prepareDemo } from "../src/data/ledger";
 import { migrations, type Database } from "../src/data/schema";
@@ -97,6 +97,32 @@ it("persists one card obligation across retries, releases only linked reserves a
     netWorth: 8000000,
   });
   expect(app.summary().activity.rows).toHaveLength(3);
+  clock.setDay("2027-03-01");
+  const snapshot = (month: string) => JSON.parse(app.saveMonth(month, "IDR"));
+  expect(snapshot("2027-01")).toMatchObject({
+    actualSpending: 12000000,
+    monthlyExpense: 0,
+    cashOut: 0,
+  });
+  expect(snapshot("2027-02")).toMatchObject({
+    actualSpending: 0,
+    monthlyExpense: 1000000,
+    cashOut: 1000000,
+    netWorth: 8000000,
+  });
+  const march = snapshot("2027-03");
+  expect(march).toMatchObject({
+    actualSpending: 0,
+    monthlyExpense: 1000000,
+    cashOut: 0,
+    asOf: "2027-03-01",
+  });
+  expect(march.lines).toEqual([
+    expect.objectContaining({ id: e.id, date: "2027-03-01", metric: "monthlyExpense" }),
+  ]);
+  expect(app.summary().activity.rows.find((row) => row.id === march.lines[0].id)?.event.date).toBe(
+    "2027-01-28",
+  );
   app.lock();
   expect(() => app.credit({ ...p, id: "x" })).toThrow();
   expect(app.unlock(pin)).toBe(true);
@@ -401,7 +427,7 @@ it("migrates a locked v3 demo before quick input without losing shortcuts or cha
   const before = first.summary().wallet;
   first.lock();
   db.execSync(
-    "DROP TABLE market_price; DROP TABLE market_feed; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=3",
+    "DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=3",
   );
   file.close();
   open();
@@ -623,7 +649,7 @@ it("limits locked writes to new input and separates fresh, guided and demo data"
   // Simulate an existing Phase 05 database before the first unlock after upgrading.
   app.lock();
   db.execSync(
-    "DROP TABLE market_price; DROP TABLE market_feed; DROP TABLE shortcuts; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=2",
+    "DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; DROP TABLE shortcuts; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=2",
   );
   app.resetDemo();
   expect(db.getAllSync("PRAGMA user_version")).toEqual([{ user_version: migrations.length }]);
@@ -1141,7 +1167,9 @@ it("upgrades a v4 portfolio and applies only confirmed, matching demo prices wit
     amount: 1000000,
     fee: 0,
   });
-  db.execSync("DROP TABLE market_price; DROP TABLE market_feed; PRAGMA user_version=4");
+  db.execSync(
+    "DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; PRAGMA user_version=4",
+  );
   expect(app.summary().wallet.gold.missing).toBe(1);
   const data = await app.refreshPrices();
   const getUsd = () => summarize(app.summary().activity.book, date, "USD");
@@ -1278,4 +1306,61 @@ it("only revalues matching IDX symbols and keeps the original lots and cash flow
     cashFlow: -100000,
     stocks: { value: 125000, positions: [{ units: 100000000, cost: 100000 }] },
   });
+});
+
+it("migrates v5 and refreshes private snapshots after corrections and refunds", () => {
+  const app = device().load();
+  const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
+  app.enroll("demo", app.challenge(pin), pin);
+  db.execSync("DROP TABLE monthly_snapshots; PRAGMA user_version=5");
+  const month = "2027-01";
+  const expense = {
+    kind: "expense",
+    currency: "IDR",
+    account: "bank-a",
+    category: "food",
+    id: randomUUID(),
+    amount: 100000,
+    date: "2027-01-11",
+  } as const;
+  app.save(expense);
+  const original = app.saveMonth(month, "IDR");
+  expect(app.savedMonth(month, "USD")).toBeNull();
+  expect(ledger.savedMonth(month, "IDR")).toBeNull();
+  expect(() => app.saveMonth("2027-02", "IDR")).toThrow();
+  const reference = "input." + expense.id;
+  app.save({ ...expense, amount: 120000 }, { id: reference, version: 1 });
+  app.save({
+    ...expense,
+    id: randomUUID(),
+    reference,
+    kind: "refund",
+    amount: 50000,
+    date: "2027-01-17",
+  });
+  const { activity, wallet, day } = app.summary();
+  const live = monthlyInsights(activity.book, month, day, "IDR");
+  expect(live).toMatchObject({
+    actualSpending: 420000,
+    monthlyExpense: 420000,
+    cashFlow: -70000,
+    cashIn: 400000,
+    cashOut: 470000,
+    netWorth: wallet.netWorth,
+  });
+  const journal = activityMonth(activity, month, "IDR");
+  expect(live.monthlyExpense).toBe(journal.totals.monthlyExpense);
+  expect(live.budgets[0].used).toBe(wallet.budgetSpent.get("food"));
+  expect(live.lines.every((l) => journal.rows.some((r) => r.id === l.id))).toBe(true);
+  expect(app.savedMonth(month, "IDR")).toBe(original);
+  expect(JSON.stringify(live)).not.toBe(original);
+  expect(app.saveMonth(month, "IDR")).toBe(JSON.stringify(live));
+  expect(db.getAllSync("SELECT month FROM monthly_snapshots")).toHaveLength(1);
+  app.lock();
+  expect(() => app.saveMonth(month, "IDR")).toThrow();
+  expect(() => app.savedMonth(month, "IDR")).toThrow();
+  app.unlock(pin);
+  expect(app.savedMonth(month, "IDR")).toBe(JSON.stringify(live));
+  app.resetDemo();
+  expect(db.getAllSync("SELECT * FROM monthly_snapshots")).toHaveLength(0);
 });

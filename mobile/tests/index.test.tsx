@@ -679,7 +679,7 @@ it("opens the real home, switches tabs and returns in Android history order", as
   await press("Wallet");
   expect(screen.getByText("Overview")).toBeVisible();
   await press("Insights");
-  expect(screen.getByText(/monthly expenses/)).toBeVisible();
+  expect(screen.getByText("Daily cash flow")).toBeVisible();
   await testRouter.back("/wallet");
   await testRouter.back("/activity");
   await testRouter.back("/");
@@ -940,4 +940,45 @@ it("reviews simulated FX, applies a manual rate and hides the price panel when l
   expect(
     screen.queryByText(/Market prices|16,000.5|USD\/IDR/, { includeHiddenElements: true }),
   ).toBeNull();
+}, 30000);
+
+it("keeps Insights views aligned and hides charts, saved reports and drill-downs on lock", async () => {
+  await unlocked();
+  await press("Insights");
+  for (const [label, text] of [
+    ["Actual Spending", "Rp350.000"],
+    ["Monthly Expense", "Rp350.000"],
+    ["Cash Flow", "Rp0"],
+  ]) {
+    expect(screen.getByLabelText(label).props.accessibilityValue).toEqual({ text });
+  }
+  await press("Actual Spending");
+  expect(screen.getByText("Actual Spending · By category")).toBeVisible();
+  await press("Monthly Expense");
+  expect(screen.getByText("Monthly Expense · By category")).toBeVisible();
+  await fireEvent.press(screen.getByText("Calendar"));
+  await fireEvent.press(screen.getByTestId("day-2027-01-29"));
+  expect(screen.getByText(/Jan 29, 2027 · See all/)).toBeVisible();
+  await fireEvent.press(screen.getByText(/Jan 29, 2027 · Transport/));
+  expect(screen.getByTestId("sheet-body")).toBeVisible();
+  await press("Close");
+  await fireEvent.press(screen.getByText("Health"));
+  expect(screen.getByText("Net worth trend")).toBeVisible();
+  await fireEvent.press(screen.getByText("Show 12-month forecast"));
+  expect(screen.getByText("2027-02")).toBeVisible();
+  await fireEvent.press(screen.getByText("Monthly recap"));
+  await fireEvent.press(screen.getByText("Save snapshot"));
+  expect(screen.getByText("Snapshot is up to date.")).toBeVisible();
+  await fireEvent.press(screen.getByText("Noto Wrapped 2027"));
+  expect(screen.getByText(/Partial history/)).toBeVisible();
+  await press("Previous month");
+  expect(screen.getByText("No records for this period and currency.")).toBeVisible();
+  await press("Next month");
+  await press("Currency, IDR");
+  expect(screen.queryByText("Rp350.000")).toBeNull();
+  await press("Currency, USD");
+  await press("Lock balances");
+  expect(screen.queryByLabelText("Actual Spending")).toBeNull();
+  expect(screen.queryByText("Net worth trend")).toBeNull();
+  expect(screen.queryAllByText(/Rp/)).toHaveLength(0);
 }, 30000);

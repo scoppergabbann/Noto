@@ -1,5 +1,1 @@
-import { ModulePreview } from "../src/ui/components";
-
-export default function Insights() {
-  return <ModulePreview section="insights" />;
-}
+export { Insights as default } from "../src/features/Insights";

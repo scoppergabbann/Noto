@@ -211,17 +211,6 @@ export function TransactionRow({ title, subtitle }: { title: string; subtitle: s
   );
 }
 
-export function ModulePreview({ section }: { section: "insights" }) {
-  const { t } = useDemo();
-  return (
-    <Page title={t[section]}>
-      <Card>
-        <EmptyState icon={section} title={t.soon} detail={t[`${section}Info`]} />
-      </Card>
-    </Page>
-  );
-}
-
 const styles = StyleSheet.create({
   touch: {
     minHeight: 48,

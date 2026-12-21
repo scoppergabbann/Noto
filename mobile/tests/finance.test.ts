@@ -6,7 +6,7 @@ import {
   type Entry,
 } from "../../shared/finance";
 import { demoBook } from "../src/data/demo";
-import { creditReport } from "../../shared/finance";
+import { creditReport, monthlyInsights, annualInsights } from "../../shared/finance";
 
 it("projects printed installments once, including late and partial payments", () => {
   const credit = { type: "card", last4: "0021", limit: 15000000, closing: 10, due: 25 } as const;
@@ -416,4 +416,139 @@ it("rejects invalid calendar days, ambiguous timestamps and unsafe units", () =>
   for (const amount of [0.1, Number.MAX_SAFE_INTEGER, NaN, Infinity]) {
     expect(() => scenario({ ...base, kind: "income", account: "cash", amount })).toThrow();
   }
+});
+
+it("traces the purchase, recognition and settlement to their own months", () => {
+  const book: Book = {
+    ...initial,
+    events: [
+      initial.events[0],
+      {
+        ...loan,
+        kind: "purchase",
+        category: "electronics",
+        credit: { type: "card", last4: "1200", closing: 10, due: 25, limit: 12000000 },
+      },
+      pay("first", "2027-02-05", 400_000),
+      pay("rest", "2027-02-08", 600_000),
+    ],
+  };
+  const report = (month: string) => monthlyInsights(book, month, "2027-03-18", "IDR");
+  const jan = report("2027-01"),
+    feb = report("2027-02"),
+    mar = report("2027-03");
+  expect([jan, feb, mar].map((m) => [m.actualSpending, m.monthlyExpense, m.cashOut])).toEqual([
+    [12000000, 0, 0],
+    [0, 1000000, 1000000],
+    [0, 1000000, 0],
+  ]);
+  expect(feb.lines).toEqual([
+    expect.objectContaining({
+      metric: "monthlyExpense",
+      id: "phone",
+      date: "2027-02-01",
+      amount: 1000000,
+    }),
+    expect.objectContaining({ metric: "cashFlow", id: "first", amount: -400000 }),
+    expect.objectContaining({ metric: "cashFlow", id: "rest", amount: -600000 }),
+  ]);
+  expect(mar).toMatchObject({ asOf: "2027-03-18", partial: true, savingRate: null });
+  expect(JSON.parse(JSON.stringify(feb))).toEqual(feb);
+  expect(feb.cards[0].balance).toBe(11000000);
+  expect(feb.forecast[1]).toEqual({ month: "2027-03", amount: 1000000 });
+  expect(mar.netWorth).toBe(8000000);
+  expect(mar.lines[0].id).toBe("phone");
+  const wrapped = annualInsights(book, "2027", "2027-03-18", "IDR");
+  expect(wrapped).toMatchObject({
+    actualSpending: 12000000,
+    monthlyExpense: 2000000,
+    cashOut: 1000000,
+    cashFlow: -1000000,
+    savingRate: null,
+    partial: true,
+  });
+  expect(wrapped.months).toHaveLength(3);
+  expect(annualInsights(book, "2027", "2028-01-20", "IDR").partial).toBe(false);
+});
+
+it("reconciles allocations, advances, fees and category splits without adding perspectives", () => {
+  const base = { date: "2027-01-15", account: "bank-a", currency: "IDR" } as const;
+  const book: Book = {
+    ...demoBook,
+    events: [
+      ...demoBook.events,
+      {
+        ...base,
+        id: "lunch",
+        kind: "expense",
+        amount: 1400000,
+        advance: 200000,
+        splits: [
+          { category: "food", amount: 1100000 },
+          { category: "coffee", amount: 100000 },
+        ],
+      },
+      { ...base, id: "paidBack", kind: "reimbursement", reference: "lunch", amount: 200000 },
+      {
+        ...base,
+        id: "transfer",
+        kind: "transfer",
+        destination: "bank-b",
+        amount: 1000000,
+        fee: 2500,
+      },
+      { ...base, id: "gift", kind: "income", amount: 500000, category: "gift" },
+      {
+        ...base,
+        id: "foreign",
+        kind: "income",
+        currency: "USD",
+        amount: 9000000,
+        category: "gift",
+      },
+    ],
+  };
+  const m = monthlyInsights(book, "2027-01", "2027-03-01", "IDR");
+  expect(m).toMatchObject({
+    actualSpending: 1200000,
+    monthlyExpense: 1202500,
+    cashOut: 1402500,
+    cashIn: 700000,
+    cashFlow: -702500,
+    savingRate: -1.405,
+    alerts: ["negativeFlow", "limitExceeded"],
+  });
+  for (const metric of ["actualSpending", "monthlyExpense", "cashFlow"] as const) {
+    expect(m.lines.filter((l) => l.metric === metric).reduce((sum, l) => sum + l.amount, 0)).toBe(
+      m[metric],
+    );
+  }
+  expect(m.lines.filter((l) => l.id === "transfer").map((l) => l.amount)).toEqual([2500, -2500]);
+  expect(annualInsights(book, "2027", "2027-03-01", "IDR").income).toBe(500000);
+});
+it("flags unpaid and uncovered debt and distinguishes unknown history from zero", () => {
+  const book: Book = {
+    accounts: [],
+    budgets: [],
+    events: [
+      {
+        kind: "debt",
+        id: "late",
+        date: "2028-02-10",
+        dueDate: "2028-02-28",
+        amount: 80000,
+        currency: "IDR",
+      },
+    ],
+  };
+  expect(monthlyInsights(book, "2028-02", "2028-03-02", "IDR")).toMatchObject({
+    from: "2028-02-10",
+    asOf: "2028-02-29",
+    partial: true,
+    alerts: ["lateDebt", "underfunded"],
+    debtRatio: null,
+  });
+  expect(monthlyInsights(book, "2028-01", "2028-03-02", "IDR").from).toBeNull();
+  expect(annualInsights(book, "2028", "2028-03-02", "IDR").months).toHaveLength(2);
+  expect(() => monthlyInsights(book, "2028-04", "2028-03-02", "IDR")).toThrow();
 });

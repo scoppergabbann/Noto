@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View, Text, TextInput, StyleSheet, useWindowDimensions, ScrollView } from "react-native";
 import { Button, Card, Page } from "../ui/components";
 import { Icon, Sunrise } from "../ui/Art";
-import { useDemo } from "../ui/session";
+import { useDemo, type Panel } from "../ui/session";
 import { useAccess } from "../ui/access";
 import { formatMoney, locale, type Currency } from "../ui/copy";
 import { activityMonth, categories, type Row } from "../data/activity";
@@ -49,6 +49,20 @@ export function sign(e: Transaction) {
   if (e.kind === "purchase") return "";
   return e.kind === "transfer" ? "" : e.kind === "expense" ? "−" : "+";
 }
+export function activityTarget(row: Row): Panel {
+  const e = row.event;
+  return e.kind === "gold"
+    ? { gold: "detail", id: e.action === "sell" ? e.reference : e.id }
+    : e.kind === "stock"
+      ? { stock: "detail", ticker: e.ticker, currency: e.currency }
+      : e.kind === "payment" || e.kind === "purchase"
+        ? {
+            credit: "detail",
+            currency: e.currency,
+            id: e.kind === "payment" ? e.reference : e.id,
+          }
+        : { action: "receipt", id: e.id, version: row.version };
+}
 export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolean }) {
   const { t, show, language } = useDemo();
   const { event: e, account, destination } = row;
@@ -79,19 +93,7 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
     <Button
       testID={recent ? "recent-row" : "activity-row"}
       style={styles.entry}
-      onPress={() =>
-        e.kind === "gold"
-          ? show({ gold: "detail", id: e.action === "sell" ? e.reference : e.id })
-          : e.kind === "stock"
-            ? show({ stock: "detail", ticker: e.ticker, currency: e.currency })
-            : e.kind === "payment" || e.kind === "purchase"
-              ? show({
-                  credit: "detail",
-                  currency: e.currency,
-                  id: e.kind === "payment" ? e.reference : e.id,
-                })
-              : show({ action: "receipt", id: e.id, version: row.version })
-      }
+      onPress={() => show(activityTarget(row))}
     >
       <View style={[styles.icon, recent && styles.smallIcon]}>
         <Icon name={symbol(e)} size={20} tint={color.coffee} />
@@ -125,15 +127,16 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
   );
 }
 
-type Month = ReturnType<typeof activityMonth>;
-function Calendar({
+export function Calendar({
   month,
-  period,
+  end,
+  marksFor,
   selected,
   select,
 }: {
   month: string;
-  period: Month;
+  end: string;
+  marksFor: (date: string) => string[];
   selected: string;
   select: (date: string) => void;
 }) {
@@ -141,7 +144,7 @@ function Calendar({
   const { width, fontScale } = useWindowDimensions();
   const start = new Date(month + "-01");
   const offset = (start.getUTCDay() + 6) % 7;
-  const days = Number(period.end.slice(-2));
+  const days = Number(end.slice(-2));
   const weekday = new Intl.DateTimeFormat(locale[language], {
     weekday: fontScale > 1.4 ? "narrow" : "short",
     timeZone: "UTC",
@@ -164,9 +167,9 @@ function Calendar({
         ))}
         {Array.from({ length: days }, (_, i) => {
           const date = month + "-" + String(i + 1).padStart(2, "0");
-          const rows = period.days.get(date) ?? [];
+          const rows = marksFor(date);
           const current = date === selected;
-          const marks = new Set(rows.map((row) => sign(row.event)));
+          const marks = new Set(rows);
           return (
             <Button
               key={date}
@@ -425,7 +428,15 @@ function Journal({
           );
         })}
       </View>
-      {calendar && <Calendar month={month} period={period} selected={selected} select={select} />}
+      {calendar && (
+        <Calendar
+          month={month}
+          end={period.end}
+          marksFor={(date) => (period.days.get(date) ?? []).map((row) => sign(row.event))}
+          selected={selected}
+          select={select}
+        />
+      )}
       {allDates && (
         <Text style={ui.body}>
           {t.allDates} · {currency}

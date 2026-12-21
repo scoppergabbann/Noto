@@ -1,6 +1,6 @@
 # Noto Demo untuk Android
 
-Phase 11 menambahkan cache harga simulasi dan kurs manual USD/IDR. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
+Phase 12 menambahkan Analisis dengan tiga sudut pandang, rekap bulanan dan Noto Wrapped. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
 
 Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi, saham, emas fisik dan pembayaran utang tersedia. Ketuk avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen pada formulir rekening biasa, atau dalam dolar pada formulir Saham dan penambahan broker dari Saham. Saldo Beranda hanya menjumlahkan rekening IDR.
 
@@ -22,6 +22,14 @@ Jika ikon roda gigi Expo Go menutupi avatar N, ketuk roda gigi, matikan **Tools 
 1. Buka profil uji dengan PIN, ketuk avatar **N** di Beranda, lalu aktifkan **Izinkan screenshot** atau **Allow screenshots**. Tunggu status **Aktif** atau **On**. Tutup panel dan ulangi langkah yang memicu bug.
 2. Ambil screenshot dengan kontrol Android. Selama izin aktif, perekaman layar juga dapat menangkap saldo dan riwayat. Periksa gambar sebelum membagikannya. Hindari PIN dan informasi pribadi.
 3. Matikan sakelar di Profil. Coba lagi untuk memeriksa bahwa screenshot diblokir. Ulangi setelah mengunci Noto dan setelah berganti aplikasi. Izin tidak disimpan. Kebijakan perangkat kantor bisa tetap melarang screenshot.
+
+## Mencoba Analisis di Phase 12
+
+1. Buka PIN, pilih **Analisis** atau **Insights**. Atur bulan dengan panah dan ganti IDR atau USD di atas. Pada profil demo baru Januari 2027, belanja dan beban masing-masing Rp350.000. Arus kas bersih Rp0 karena kas masuk dan keluar sama besar.
+2. Ketuk **Belanja Aktual**, **Beban Bulanan** atau **Arus Kas** untuk mengganti grafik. Ketuk kategori atau tanggal di **Kalender**, lalu buka transaksi penyusun. Untuk cicilan, tanggal beban bisa berbeda dari tanggal pembelian. Filter detail mempertahankan angka sebulan penuh di bagian atas.
+3. Di **Belanja**, periksa pemakaian anggaran berdasarkan beban bulanan. Buka **Kesehatan** untuk tren, rasio, utang, proyeksi 12 bulan dan investasi. Detail rekening dan posisi investasi mengikuti keadaan dompet terkini.
+4. Gulir ke **Rekap bulanan** lalu pilih **Simpan snapshot**. Ubah nominal transaksi lama lewat Aktivitas, kembali ke rekap dan pilih **Perbarui snapshot**. Simpan ulang hanya jika hasil sudah sesuai. **Noto Wrapped** mengikuti tahun dari bulan terpilih. Riwayat yang belum setahun diberi penanda.
+5. Tekan ikon mata untuk mengunci kembali. Grafik dan detail baru dapat dibuka setelah memasukkan PIN.
 
 ## Mencoba harga pasar di Phase 11
 

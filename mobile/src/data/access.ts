@@ -205,6 +205,12 @@ export class LocalAccess {
       currency,
     );
   }
+  savedMonth(month: string, currency: Currency) {
+    return this.authorized().savedMonth(month, currency);
+  }
+  saveMonth(month: string, currency: Currency) {
+    return this.authorized().saveMonth(month, currency, this.today());
+  }
   wallet(command: WalletCommand) {
     this.authorized().wallet(command, this.today());
   }

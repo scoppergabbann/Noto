@@ -280,3 +280,26 @@ npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase11-release
 Tujuh suite lulus 98/98. Typecheck dan lint mobile bersih. Kedua ekspor berhasil, nama tabel cache dan penanda SQLite demo tidak ditemukan di bundel rilis. Web terisolasi dengan modul bersama terbaru lulus typecheck dan 54/54 tes, 0 kesalahan serta 23 peringatan lint lama. Simulasi React Native Web memeriksa lima tampilan pada lebar 360, 384 dan 412, dua bahasa dan skala teks hingga 200%. Android fisik dan layanan harga langsung belum diuji.
 
 Tekan `r` pada Metro aktif atau jalankan `npm.cmd start -- --go --clear` dari `mobile/`. Buka PIN, pilih **Beranda → Investasi → Harga pasar** dan ikuti README. Katalog sintetis terbatas, pembaruan tidak mengambil data pasar nyata. Phase 12 belum dimulai.
+
+## Phase 12 · Insights terpadu
+
+Pemilik meminta push lebih dahulu. Phase 09–11 sudah ada di `origin/mobile-development` pada `e659a66` sebelum pekerjaan ini. Phase 12 tetap lokal. Panduan `noto-financial-engine`, empat panduan desain proyek dan referensi Dark Espresso dipakai untuk implementasi.
+
+- `shared/finance/summary.ts` dan `insights.ts` menghasilkan rincian bertanda dari mesin Activity dan Wallet, serta data laporan per mata uang yang siap diserialisasi. Belanja, beban dan arus kas berdiri sendiri. Aturan, rumus serta batas cakupan ada di `docs/FINANCE.md`.
+- Layar Insights menggantikan pratinjau. Kalender dan tautan ke sumber digunakan bersama Activity. Tren menggunakan komponen Wallet. Ada filter periode dan mata uang, rincian anggaran, komitmen, kartu, proyeksi, investasi, rasio, peringatan, rekap dan Noto Wrapped dalam EN/ID.
+- Migrasi v6 menyimpan snapshot bulanan per pemilik. Penyimpanan dihitung ulang dari jurnal dalam transaksi SQLite. Pembaruan manual mempertahankan laporan lama sampai dipilih pengguna. PIN membatasi akses baca dan tulis. Reset demo menghapus snapshot.
+- Tes awal gagal karena fungsi laporan belum ada. Setelah implementasi, tes murni dan SQLite untuk transaksi 28 Januari 2027, pembayaran 5 dan 8 Februari serta keadaan sebelum bayar pada 1 Maret lulus. Urutan belanja, beban dan kas keluar dalam juta rupiah adalah 12/0/0, 0/1/1 dan 0/1/0. Beban Maret merujuk transaksi Januari. Tes juga mencakup edit, refund, biaya, talangan, pemisahan mata uang, riwayat parsial, peringatan, migrasi, kalender, detail dan penguncian.
+
+Verifikasi PowerShell dari `mobile/` selesai.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --silent --no-verbose
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase12-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase12-release
+```
+
+Typecheck dan lint mobile bersih. Tujuh suite lulus 103/103. Kedua bundel Android berhasil. Pemeriksaan bundel rilis tidak menemukan penanda SQLite demo maupun `monthly_snapshots`. Di salinan web terisolasi dengan modul bersama terbaru, `npm.cmd run typecheck -- --incremental false`, `npm.cmd run lint` dan `npm.cmd test` menghasilkan 54/54 tes lulus, 0 kesalahan dan 23 peringatan lint lama. Enam tampilan dicek lewat simulasi React Native Web pada lebar 360, 384 dan 412, dua bahasa serta skala teks hingga 200%.
+
+Android fisik belum diuji. SQLite demo belum terenkripsi. Gunakan data sintetis. Ekspor berkas menunggu Phase 14. Untuk mencoba, tekan `r` di Metro atau jalankan `npm.cmd start -- --go --clear` dari `mobile/`, buka PIN lalu **Analisis** dan ikuti README. Berikutnya uji di HP dan tunggu persetujuan untuk Phase 13.

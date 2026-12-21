@@ -77,6 +77,10 @@ export const migrations = [
     PRIMARY KEY(owner,feed,symbol),
     FOREIGN KEY(owner,feed) REFERENCES market_feed(owner,feed) ON DELETE CASCADE
    );`,
+  `CREATE TABLE monthly_snapshots (
+     owner TEXT NOT NULL, month TEXT NOT NULL, currency TEXT NOT NULL CHECK(currency IN ('IDR','USD')),
+     report TEXT NOT NULL, PRIMARY KEY(owner,month,currency)
+   );`,
 ] as const;
 
 export function migrate(db: Database) {

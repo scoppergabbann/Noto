@@ -45,12 +45,22 @@ export function monthlyExpenseBudget(spent: ReadonlyMap<string, number>) {
   return used;
 }
 
+export type Metric = "actualSpending" | "monthlyExpense" | "cashFlow";
+export type Contribution = {
+  id: string;
+  date: string;
+  metric: Metric;
+  amount: number;
+  category: string;
+};
+
 export function summarize(
   book: Book,
   asOf: string,
   currency: Currency,
   policy: AvailablePolicy = demoPolicyC,
   budgetBasis = monthlyExpenseBudget,
+  trace?: (line: Contribution) => void,
 ) {
   const month = calendarDay(asOf).slice(0, 7);
   const balances = new Map<string, number>();
@@ -100,10 +110,11 @@ export function summarize(
     }
     cash = money(cash + delta);
   }
-  function charge(day: string, category: string, amount: number) {
+  function charge(id: string, day: string, category: string, amount: number) {
     key(category);
     if (day <= asOf && day.startsWith(month)) {
       increase(spent, category, amount);
+      trace?.({ id, date: day, amount, category, metric: "monthlyExpense" });
       monthlyExpense = money(monthlyExpense + amount);
     }
   }
@@ -151,6 +162,12 @@ export function summarize(
       "Invalid amount",
     );
     const current = date.startsWith(month);
+    const before = cash;
+    function purchase(category: string, value: number) {
+      if (!current) return;
+      actualSpending = money(actualSpending + value);
+      trace?.({ id, date, category, amount: value, metric: "actualSpending" });
+    }
     switch (event.kind) {
       case "rate":
         portfolio.applyRate(event);
@@ -192,7 +209,8 @@ export function summarize(
         for (const split of event.splits) {
           check(money(split.amount) > 0, "Invalid split");
           sum = money(sum + split.amount);
-          charge(date, split.category, split.amount);
+          charge(id, date, split.category, split.amount);
+          purchase(split.category, split.amount);
           increase(remaining, split.category, split.amount);
         }
         const advance = feeAmount(event.advance);
@@ -208,7 +226,6 @@ export function summarize(
         }
         move(event.account, -amount);
         if (current) {
-          actualSpending = money(actualSpending + sum);
           operatingOut = money(operatingOut + amount);
         }
         break;
@@ -227,9 +244,9 @@ export function summarize(
         check(original && (original.get(event.category) ?? 0) >= amount, "Invalid refund");
         increase(original, event.category, -amount);
         move(event.account, amount);
-        charge(date, event.category, -amount);
+        charge(id, date, event.category, -amount);
         if (current) {
-          actualSpending = money(actualSpending - amount);
+          purchase(event.category, -amount);
           cashIn = money(cashIn + amount);
         }
         break;
@@ -247,7 +264,7 @@ export function summarize(
           consume(event.fromFund, event.account, amount);
           assign({ ...event.fromFund, account: event.destination }, amount, date);
         }
-        if (fee) charge(date, "fees", fee);
+        if (fee) charge(id, date, "fees", fee);
         if (current) operatingOut = money(operatingOut + fee);
         break;
       }
@@ -279,8 +296,8 @@ export function summarize(
           manual: event.credit?.manual,
         });
         debt = money(debt + amount);
-        if (current) actualSpending = money(actualSpending + amount);
-        for (const item of schedule) charge(item.date, event.category, item.amount);
+        purchase(event.category, amount);
+        for (const item of schedule) charge(id, item.date, event.category, item.amount);
         break;
       }
       case "payment": {
@@ -288,8 +305,8 @@ export function summarize(
         check(obligation && amount <= obligation.remaining, "Invalid debt payment");
         const fee = feeAmount(event.fee);
         const interest = feeAmount(event.interest);
-        if (fee) charge(date, "fees", fee);
-        if (interest) charge(date, "interest", interest);
+        if (fee) charge(id, date, "fees", fee);
+        if (interest) charge(id, date, "interest", interest);
         if (event.releaseReserve) {
           check(!event.fromFund, "Duplicate release");
           let left = amount;
@@ -328,6 +345,16 @@ export function summarize(
       }
       default:
         throw new Error("Unknown event type");
+    }
+    // Net account movements cancel internal transfers, retaining only the fee.
+    if (
+      trace &&
+      current &&
+      cash !== before &&
+      event.kind !== "opening" &&
+      event.kind !== "adjustment"
+    ) {
+      trace({ id, date, metric: "cashFlow", amount: money(cash - before), category: event.kind });
     }
   }
 

@@ -6,6 +6,7 @@ import {
   key,
   money,
   summarize,
+  monthlyInsights,
   type Account,
   type Book,
   type Budget,
@@ -192,6 +193,31 @@ export class Ledger {
   }
   read() {
     return atomic(this.db, () => readBook(this.db, this.owner));
+  }
+  savedMonth(month: string, currency: Currency) {
+    return (
+      this.db.getAllSync<{ report: string }>(
+        "SELECT report FROM monthly_snapshots WHERE owner=? AND month=? AND currency=?",
+        this.owner,
+        month,
+        currency,
+      )[0]?.report ?? null
+    );
+  }
+  saveMonth(month: string, currency: Currency, today: string) {
+    return atomic(this.db, () => {
+      const report = monthlyInsights(readBook(this.db, this.owner), month, today, currency);
+      check(report.from, "No history");
+      const data = JSON.stringify(report);
+      this.db.runSync(
+        "INSERT INTO monthly_snapshots(owner,month,currency,report) VALUES(?,?,?,?) ON CONFLICT(owner,month,currency) DO UPDATE SET report=excluded.report",
+        this.owner,
+        month,
+        currency,
+        data,
+      );
+      return data;
+    });
   }
   snapshot() {
     const { db, owner } = this;
@@ -441,6 +467,7 @@ export class Ledger {
 }
 
 function clearDemo(db: Database, owner: string) {
+  db.runSync("DELETE FROM monthly_snapshots WHERE owner=?", owner);
   db.runSync("DELETE FROM market_feed WHERE owner=?", owner);
   db.runSync("DELETE FROM shortcuts WHERE owner=?", owner);
   db.runSync("DELETE FROM journal WHERE owner=?", owner);
