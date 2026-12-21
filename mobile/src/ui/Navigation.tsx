@@ -86,7 +86,7 @@ const styles = StyleSheet.create({
     maxWidth: 590,
     borderRadius: 21,
     paddingHorizontal: 2,
-    paddingVertical: 7,
+    paddingVertical: 5,
     backgroundColor: color.paper,
     ...shadow,
   },

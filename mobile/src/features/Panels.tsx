@@ -1,15 +1,26 @@
-import { ActivityIndicator, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { Icon } from "../ui/Art";
 import { Button, Card, TransactionRow } from "../ui/components";
 import { useDemo } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
 import { color, space, ui } from "../ui/theme";
+import { Market } from "./Market";
+import { Gold } from "./Gold";
+import { Stocks } from "./Stocks";
 import { QuickAdd, TypeGrid } from "./QuickAdd";
 import { useAccess } from "../ui/access";
 import { UnlockSheet } from "./Pin";
 import { Calculation } from "./BalanceDeck";
 import { TransactionPanelView } from "./Receipt";
 import { WalletSheet } from "./WalletSheet";
+import { CreditSheet } from "./Credit";
 
 function Options<T extends string>({
   title,
@@ -51,7 +62,7 @@ function Options<T extends string>({
 }
 
 function Profile() {
-  const { profile, totals, lock, exit } = useAccess();
+  const { profile, totals, lock, exit, capture } = useAccess();
   const { t, show, language, setLanguage, currency, setCurrency } = useDemo();
   return (
     <>
@@ -61,6 +72,45 @@ function Profile() {
         <Icon name="lock" tint={color.action} />
         <Text style={ui.link}>{totals ? t.lockNow : t.unlock}</Text>
       </Button>
+      {__DEV__ && !!totals && (
+        <View style={styles.options}>
+          <View style={ui.row}>
+            <Button
+              accessible={false}
+              style={[ui.row, ui.grow]}
+              disabled={capture.pending}
+              onPress={() => capture.setAllowed(!capture.enabled)}
+            >
+              <Text style={[ui.label, ui.grow]}>{t.allowCapture}</Text>
+              <Text style={ui.body}>
+                {capture.pending ? "…" : capture.enabled ? t.captureOn : t.captureOff}
+              </Text>
+            </Button>
+            <Switch
+              accessible
+              accessibilityRole="switch"
+              accessibilityLabel={t.allowCapture}
+              accessibilityHint={t.captureHint}
+              accessibilityState={{
+                checked: capture.enabled,
+                busy: capture.pending,
+                disabled: capture.pending,
+              }}
+              disabled={capture.pending}
+              value={capture.enabled}
+              onValueChange={capture.setAllowed}
+              style={{ minHeight: 48, minWidth: 48 }}
+              trackColor={{ true: color.positive, false: color.muted }}
+            />
+          </View>
+          <Text style={ui.body}>{t.captureHint}</Text>
+          {capture.error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {t.captureError}
+            </Text>
+          )}
+        </View>
+      )}
       <Options
         title={t.language}
         choices={[
@@ -146,10 +196,35 @@ export function Panels() {
     );
   if (panel === "profile")
     return (
-      <Sheet title={t.profile}>
+      <Sheet inline title={t.profile}>
         <Profile />
       </Sheet>
     );
+  if (typeof panel === "object" && "market" in panel)
+    return totals ? <Market initial={panel.market} totals={totals} /> : <UnlockSheet />;
+  if (typeof panel === "object" && "gold" in panel) {
+    return totals ? (
+      <Gold key={JSON.stringify(panel)} panel={panel} totals={totals} />
+    ) : (
+      <UnlockSheet />
+    );
+  }
+  if (panel === "investment" || (typeof panel === "object" && "stock" in panel)) {
+    const value = panel === "investment" ? { stock: "record" as const, currency } : panel;
+    return totals ? (
+      <Stocks key={JSON.stringify(value)} panel={value} totals={totals} />
+    ) : (
+      <UnlockSheet />
+    );
+  }
+  if (panel === "payment" || (typeof panel === "object" && "credit" in panel)) {
+    const value = panel === "payment" ? { credit: "pay" as const, currency } : panel;
+    return totals ? (
+      <CreditSheet key={JSON.stringify(value)} panel={value} totals={totals} />
+    ) : (
+      <UnlockSheet />
+    );
+  }
   if (panel === "allocation" || (typeof panel === "object" && "wallet" in panel)) {
     const value = panel === "allocation" ? { wallet: "allocate" as const, currency } : panel;
     return totals ? (

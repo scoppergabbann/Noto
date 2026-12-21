@@ -34,9 +34,40 @@ export type Fund = {
   account: string | null;
 };
 export type Plan = { first: string; count: number };
+export type Credit = {
+  manual?: boolean;
+} & (
+  | { type: "card"; last4: string; limit: number; closing: number; due: number }
+  | { type: "mortgage" | "vehicle" | "payLater" | "otherLoan" }
+);
 export type Split = { category: string; amount: number };
 
+export type Exchange = "IDX" | "US";
+type Settlement = { account: string; fee: number; tax: number; fx: number };
+export type DemoPrice = { demoAt: number; fetchedAt: number };
+type StockOperation = { kind: "stock"; exchange: Exchange; ticker: string } & (
+  | (Settlement & { action: "buy" | "sell"; units: number; price: number })
+  | (Settlement & { action: "dividend"; gross: number })
+  | { action: "quote"; price: number; fx: number; indexPoints?: number }
+  | ({ action: "quote"; price: number; indexPoints?: never } & DemoPrice)
+  | { action: "split"; factor: number }
+  | { action: "watch"; watched: boolean; sector: string; target?: number }
+  | { action: "journal"; note: string }
+);
+
+export const goldBrands = ["Antam", "UBS", "Galeri24", "Hartadinata"] as const;
+export type GoldProduct = { brand: (typeof goldBrands)[number]; weightMg: number };
+type GoldOperation = { kind: "gold"; currency: "IDR" } & (
+  | ({ action: "buy"; account: string; price: number; fee: number } & GoldProduct)
+  | { action: "sell"; account: string; reference: string; price: number; fee: number }
+  | ({ action: "quote"; basis: "gram" | "piece"; price: number } & GoldProduct & Partial<DemoPrice>)
+  | { action: "goal"; targetMg: number }
+);
+
 type Operation =
+  | ({ kind: "rate"; currency: "USD"; rate: number } & Partial<DemoPrice>)
+  | GoldOperation
+  | StockOperation
   | { kind: "opening"; account: string }
   | { kind: "income"; account: string; category?: string }
   | { kind: "adjustment"; account: string; reason: string }
@@ -46,12 +77,13 @@ type Operation =
   | { kind: "transfer"; account: string; destination: string; fee?: number; fromFund?: Fund }
   | { kind: "allocation"; fromFund?: Fund; toFund?: Fund }
   | { kind: "debt"; dueDate?: string }
-  | { kind: "purchase"; category: string; plan?: Plan }
+  | { kind: "purchase"; category: string; plan?: Plan; credit?: Credit }
   | {
       kind: "payment";
       account: string;
       reference: string;
       interest?: number;
+      releaseReserve?: boolean;
       fee?: number;
       fromFund?: Fund;
     };
@@ -67,6 +99,20 @@ export type Entry = {
   tags?: string;
   time?: string;
 } & Operation;
+
+export type RateEntry = Extract<Entry, { kind: "rate" }>;
+export function validateObservation(e: Partial<DemoPrice> & { date: string }) {
+  if (e.demoAt === undefined && e.fetchedAt === undefined) return;
+  check(
+    money(e.demoAt!) > 0 &&
+      money(e.fetchedAt!) > 0 &&
+      bookingDay(new Date(e.demoAt!).toISOString()) === e.date,
+    "Invalid price timestamp",
+  );
+}
+export type GoldEntry = Extract<Entry, { kind: "gold" }>;
+export type StockEntry = Extract<Entry, { kind: "stock" }>;
+export type CreditEntry = Extract<Entry, { kind: "payment" | "purchase" }>;
 
 export type Book = { accounts: Account[]; events: Entry[]; budgets: Budget[] };
 

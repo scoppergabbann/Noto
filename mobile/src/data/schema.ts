@@ -66,6 +66,17 @@ export const migrations = [
   `ALTER TABLE accounts ADD COLUMN type TEXT CHECK(type IN ('bank','cashAccount','ewallet','rdn','asset'));
    ALTER TABLE accounts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1));
    UPDATE accounts SET type=CASE id WHEN 'cash' THEN 'cashAccount' WHEN 'wallet' THEN 'ewallet' WHEN 'usd' THEN 'cashAccount' ELSE 'bank' END;`,
+  `CREATE TABLE market_feed (
+    owner TEXT NOT NULL, feed TEXT NOT NULL, budget_day TEXT NOT NULL,
+    calls INTEGER NOT NULL, failures INTEGER NOT NULL, next_try INTEGER NOT NULL,
+    status TEXT NOT NULL, PRIMARY KEY(owner,feed)
+   );
+   CREATE TABLE market_price (
+    owner TEXT NOT NULL, feed TEXT NOT NULL, symbol TEXT NOT NULL,
+    source_at INTEGER NOT NULL, fetched_at INTEGER NOT NULL, price INTEGER NOT NULL CHECK(price>0),
+    PRIMARY KEY(owner,feed,symbol),
+    FOREIGN KEY(owner,feed) REFERENCES market_feed(owner,feed) ON DELETE CASCADE
+   );`,
 ] as const;
 
 export function migrate(db: Database) {

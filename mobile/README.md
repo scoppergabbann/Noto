@@ -1,15 +1,15 @@
 # Noto Demo untuk Android
 
-Phase 07 menyediakan Beranda, Aktivitas, Dompet, alokasi dan anggaran untuk profil uji lokal pada mode development. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
+Phase 11 menambahkan cache harga simulasi dan kurs manual USD/IDR. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
 
-Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer dan alokasi juga tersedia. Investasi dan pembayaran kartu belum bisa disimpan. Tekan avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen. Saldo Beranda hanya menjumlahkan rekening IDR.
+Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi, saham, emas fisik dan pembayaran utang tersedia. Ketuk avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen pada formulir rekening biasa, atau dalam dolar pada formulir Saham dan penambahan broker dari Saham. Saldo Beranda hanya menjumlahkan rekening IDR.
 
 ## Membuka layar di HP
 
-Gunakan PowerShell di Windows. Instalasi di checkout ini sudah selesai. Untuk checkout baru, jalankan `npm.cmd ci` sekali dari folder `mobile` sebelum memulai Metro.
+Gunakan PowerShell di Windows dari dalam repository Noto. Perintah di bawah mencari folder proyek melalui Git agar bisa dipakai di komputer lain. Untuk clone baru, jalankan `npm.cmd ci` sekali dari folder `mobile` sebelum memulai Metro.
 
 ```powershell
-Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto\mobile'
+Set-Location -LiteralPath (Join-Path (git rev-parse --show-toplevel) 'mobile')
 npm.cmd start -- --go --clear
 ```
 
@@ -17,11 +17,50 @@ Hubungkan HP Android dan komputer ke Wi-Fi yang sama. Buka Expo Go yang mendukun
 
 Jika ikon roda gigi Expo Go menutupi avatar N, ketuk roda gigi, matikan **Tools button** di menu pengembang, lalu tutup menu. Ketuk N untuk membuka profil. Menu pengembang tetap bisa dibuka dengan menggoyangkan HP. [Panduan Expo](https://docs.expo.dev/tutorial/create-your-first-app/)
 
+## Screenshot untuk melaporkan bug
+
+1. Buka profil uji dengan PIN, ketuk avatar **N** di Beranda, lalu aktifkan **Izinkan screenshot** atau **Allow screenshots**. Tunggu status **Aktif** atau **On**. Tutup panel dan ulangi langkah yang memicu bug.
+2. Ambil screenshot dengan kontrol Android. Selama izin aktif, perekaman layar juga dapat menangkap saldo dan riwayat. Periksa gambar sebelum membagikannya. Hindari PIN dan informasi pribadi.
+3. Matikan sakelar di Profil. Coba lagi untuk memeriksa bahwa screenshot diblokir. Ulangi setelah mengunci Noto dan setelah berganti aplikasi. Izin tidak disimpan. Kebijakan perangkat kantor bisa tetap melarang screenshot.
+
+## Mencoba harga pasar di Phase 11
+
+1. Buka PIN demo dan pilih **Beranda → Investasi → Harga pasar**. Dalam bahasa Inggris, pilih **Home → Investments → Market prices**. Menu yang sama tersedia di Saham dan Emas fisik.
+2. Pilih **IDX**, **US**, **Emas** atau **USD/IDR**. Lihat harga yang dipakai, waktu harga simulasi, waktu pengambilan dan jumlah pemeriksaan hari ini. Saat awal sesi, cache diperiksa otomatis. Jeda minimal satu menit berlaku juga untuk tombol **Perbarui harga**. Tarik Beranda untuk memeriksa semua sumber.
+3. Tambah saham pantauan IDX `SYNT` atau emas Antam 1 gram tanpa harga manual. Buka sumber yang sesuai. Bandingkan nilai lama dan harga demo, ketuk **Tinjau harga demo**, lalu **Pakai harga demo**. Perubahan hanya berlaku untuk produk itu. Untuk mencoba kurs tanpa saham, buka **USD/IDR → Kurs manual** dan isi `16000,50`.
+4. Setelah harga manual tersimpan, pembaruan cache tidak menimpanya. Simbol atau berat di luar katalog memerlukan input manual. Angka demo bersifat tetap, sehingga waktu pengambilan dapat berubah tanpa perubahan nominal.
+
+Lihat [sumber, pembatasan, dan evaluasi dokumentasi penyedia](docs/MARKET.md). Versi skema SQLite kini 5. Gunakan profil uji terpisah untuk membandingkan versi aplikasi yang lebih lama.
+
+## Mencoba emas fisik di Phase 10
+
+1. Buka PIN demo. Pilih **Dompet → Aset → Emas fisik** dalam IDR, atau ketuk **Emas fisik** di Beranda. Tahan **+ → Investasi → Emas · IDR** untuk langsung mencatat satu pembelian.
+2. Pilih **Tambah keping**, merek Antam, berat `1` gram, harga `990000`, biaya `10000` dan rekening kas yang cukup. Tinjau dampak lalu simpan. Catat keping kedua dengan merek, berat dan biaya yang sama, tetapi harga `1090000`. Tab **Keping** menampilkan dua ID dan dua harga perolehan. Sebelum harga buyback dicatat, berat dan biaya tetap terlihat. Total kekayaan bersih diberi tanda nilai sebagian.
+3. Di ringkasan atau detail keping, pilih **Catat harga buyback → Per keping** dan isi `950000`. Kedua keping bernilai Rp1.900.000 secara keseluruhan. Catat harga bertanggal lain untuk melihat tren. Untuk produk 0,5 gram, harga per gram Rp1.900.000 setara dengan harga per keping Rp950.000.
+4. Buka keping dengan harga perolehan Rp1.100.000. Pilih **Jual keping ini**, masukkan harga jual `1200000` dan biaya `5000`. Laba Rp95.000, hasil bersih Rp1.195.000 dan tersisa satu keping bermodal Rp1.000.000. Coba buka transaksi dari Aktivitas. Tidak ada tombol jual pada keping yang sudah terjual.
+5. Ketuk **Target berat** dan isi `10` gram. Progres sekarang 10%. Kunci ulang saldo untuk memeriksa bahwa seluruh detail emas menghilang. Data lokasi dan sertifikat tidak dapat dimasukkan.
+
+## Mencoba saham di Phase 09
+
+1. Buka PIN. Pilih **Dompet → Aset → Saham** atau bagian **Investasi** di Beranda. Tahan **+ → Investasi** untuk langsung mencatat. Pilih **US · USD** lalu **Tambah rekening broker**. Gunakan nama contoh dan saldo awal `50` dolar. Gunakan satu RDN per broker dan mata uang. RDN masuk saldo kas satu kali.
+2. Ketuk **Tambah catatan → Beli**. Isikan kode contoh `SYNT`, jumlah `2`, harga per saham `10` dan kurs `15000`. Kosongkan biaya dan pajak. Ketuk **Tinjau dampak → Simpan catatan**. RDN kini US$30, saham US$20. Tidak ada pesanan yang dikirim.
+3. Di detail, pilih **Tambah catatan → Jual**, masukkan `1` lembar seharga `12` dan kurs yang sama. RDN menjadi US$42. Sisa satu saham bernilai US$12, masing-masing laba terealisasi dan belum terealisasi US$2. Ketuk transaksi di Aktivitas untuk membuka kembali detailnya. Di **Harga manual**, coba harga `12` dan kurs `16000`. Dampak kurs untuk sisa posisi menjadi Rp10.000. Beranda tetap hanya menjumlahkan IDR.
+4. Coba **Dividen**, **Pemecahan saham**, **Jurnal** atau **Pantau saham** untuk sektor dan target. Untuk menguji pembanding dengan data sintetis, gunakan saham pantauan lain. Isi harga manual beserta nilai indeks pada dua tanggal berbeda, misalnya 24 dan 31 Januari 2027 pada profil demo. Pilih **7H**. Tanggal akhir mengikuti harga terakhir. Jika data awal atau akhir tidak berpasangan, grafik tidak mengarang imbal hasil.
+5. Untuk IDX, buat RDN IDR terpisah. Satu lot setara 100 lembar. Transaksi juga menerima lembar utuh. Coba membeli satu lot seharga Rp1.000 per lembar dengan saldo Rp500.000. Saldo RDN menjadi Rp400.000 tanpa biaya. Menjual dua lot dari posisi ini harus ditolak.
+
+## Mencoba kartu dan cicilan di Phase 08
+
+- **Dompet → Utang → Tambah pembelian atau cicilan**. Pada Explore Demo, coba kartu fiktif dengan empat digit terakhir 0578, limit Rp15 juta, tanggal cetak 10 dan jatuh tempo 25. Pilih Cicilan, isi nama dan Rp12 juta. Gunakan 12 bulan mulai 2027-02-01. Tinjau dampak, lalu konfirmasi. Saldo awal kartu demo Rp2 juta tetap tercatat terpisah. Pembelian baru menambah utang Rp12 juta satu kali tanpa mengubah kas. Ketuk kartu untuk memeriksa sisa limit Rp3 juta.
+- Ketuk **Proyeksi 12 bulan** dan pilih Februari. Rincian memisahkan setiap kewajiban, termasuk tagihan lama. Explore Demo menggunakan tanggal tetap 2027-01-31. Gunakan profil uji Guided Setup jika memerlukan tanggal berjalan.
+- **Tahan + → Bayar kartu**. Pilih kewajiban, rekening, pokok dan tanggal. Masukkan biaya atau bunga hanya jika dibayar. Tinjau kas, cadangan dan utang sebelum mengonfirmasi. Cek kembali Aktivitas dan riwayat pembayaran di Dompet. Untuk pelunasan awal, pilih Lunasi sisa pokok.
+- Coba KPR, kendaraan, PayLater atau utang lain dengan jadwal bulanan. Pada mode Manual, buka detail pembelian dan pilih Alokasikan dana. Nominal yang dicadangkan tetap bagian dari kas. Pembayaran melepaskan cadangan pembelian yang dipilih.
+- Nomor kartu lengkap dan CVV tidak diperlukan. Untuk demo, empat digit terakhir harus unik per mata uang. Data kartu baru tercatat bersama pembelian pertamanya. Cicilan memakai pembagian pokok merata dengan sisa di akhir. Proyeksi hanya mencakup pokok yang belum dibayar.
+
 ## Mencoba Dompet di Phase 07
 
 Gunakan **Explore Demo** dan PIN uji. Contoh angka di bawah memakai profil demo baru pada Januari 2027. Bila data sudah berubah, periksa selisih terhadap saldo saat ini. Pertahankan profil yang sudah ada.
 
-1. Buka **Dompet → Ringkasan**. Pada profil baru, aset Rp28 juta, utang Rp2 juta dan kekayaan bersih Rp26 juta. Tren menampilkan hingga tujuh hari riwayat lokal. Ketuk IDR untuk melihat USD secara terpisah dan ketuk lagi untuk kembali ke IDR. Pilihan ini juga berlaku untuk input baru.
+1. Buka **Dompet → Ringkasan**. Pada profil baru, aset Rp28 juta, utang Rp2 juta dan kekayaan bersih Rp26 juta. Pilih **7H**, **30H** atau **6B** untuk melihat tren harian atau bulanan. Grafik hanya memakai riwayat yang tersedia. Jika data contoh baru mencakup Januari 2027, tampilan enam bulan belum bisa menunjukkan perubahan antarbulan. Ketuk IDR untuk melihat USD secara terpisah dan ketuk lagi untuk kembali ke IDR. Pilihan ini juga berlaku untuk input baru.
 2. Di **Aset → Tujuan dan alokasi**, cek Rp8 juta tersedia dan Rp3 juta bebas. Ketuk Bank A di Dana darurat, pilih **Ganti sumber**, Bank B lalu isi 1000000. Saldo kedua bank tetap. Sumber darurat berubah dari 4 dan 6 juta menjadi 3 dan 7 juta. Untuk mengubah tujuan, pilih **Pindah tujuan**. Untuk mengembalikan bagian ke saldo bebas, pilih **Bebaskan dana**.
 3. Coba **Transfer → Detail lainnya** dari Bank A ke Bank B senilai Rp1 juta tanpa biaya. Pilih Dana darurat untuk ikut memindahkan alokasi. Saldo bank menjadi 14 dan 11 juta. Dana darurat tetap Rp10 juta. Buka Aktivitas dan periksa transfer. Tahan **+ → Alokasi** untuk menambah tujuan baru atau mendanai tujuan yang sudah ada dari beberapa rekening atau sumber global.
 4. Ketuk **Anggaran bulanan** di Beranda atau Dompet. Pilih **Atur anggaran → Makan → Makan di luar**, isi 50000 lalu simpan. Catat pengeluaran Rp2.000 pada subkategori itu melalui **Detail lainnya**, pilih Kebutuhan harian sebagai sumber alokasi. Progres subkategori menjadi 4%. Beranda menghitung pengeluaran itu sekali. Coba bulan berikutnya untuk memeriksa bahwa batas tidak diteruskan. Isi batas 0 untuk menghapusnya.
@@ -47,7 +86,7 @@ Lampiran privat belum tersedia. SQLite lokal diperbarui ke versi 3 untuk favorit
 1. Geser kartu ke kiri atau kanan, atau ketuk salah satu dari tiga indikator. Urutannya Saldo Kas, Kekayaan Bersih dan Tersedia untuk Belanja. Periksa juga saat terkunci.
 2. Ketuk mata dan masukkan PIN. Ketuk ikon informasi pada kartu untuk melihat rinciannya. Pada profil demo baru, saldo kas Rp28 juta, kekayaan bersih Rp26 juta, tersedia Rp8 juta dan bebas Rp3 juta. Perhitungan tersedia masih memakai kebijakan C sementara.
 3. Simpan pengeluaran IDR kategori Makan. Periksa perubahan saldo, anggaran dan aktivitas terakhir. Hanya beban kategori yang punya anggaran yang masuk ke grafik. Tarik Home ke bawah atau ketuk ikon muat ulang untuk membaca ulang SQLite saat terbuka.
-4. Gulir sampai bagian investasi. Dana yang disisihkan tetap bagian dari kas. Nilai portofolio belum tersedia. Kunci kembali dan periksa bahwa nominal, grafik, tanggal tagihan dan riwayat hilang.
+4. Gulir sampai bagian investasi. Dana yang disisihkan tetap bagian dari kas. Ketuk **Saham** untuk melihat posisi yang sudah dicatat. Kunci kembali dan periksa bahwa nominal, grafik, tanggal tagihan dan riwayat hilang.
 
 Contoh aktivitas dan tanggal tagihan ditambahkan hanya saat membuat profil Explore Demo baru. Profil yang sudah ada tetap memakai catatan sebelumnya tanpa pengisian ulang. Jika belum ada tanggal jatuh tempo, Home menyatakannya. Start Fresh menampilkan keadaan kosong.
 
@@ -80,7 +119,7 @@ Perintah Android menjalankan `expo run:android` dan dapat membuat `mobile/androi
 ## Pemeriksaan
 
 ```powershell
-Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto\mobile'
+Set-Location -LiteralPath (Join-Path (git rev-parse --show-toplevel) 'mobile')
 npm.cmd run typecheck
 npm.cmd run lint
 npm.cmd test
@@ -92,7 +131,7 @@ Jest memakai preset Android dan membaca rute sebenarnya di `app/`. Ekspor Metro 
 Untuk memeriksa web, jalankan perintah berikut dari root Git.
 
 ```powershell
-Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto'
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm.cmd run typecheck -- --incremental false
 npm.cmd run lint
 npm.cmd test

@@ -16,8 +16,15 @@ export const categories = {
 export function projectActivity(snapshot: ReturnType<Ledger["snapshot"]>, day: string) {
   const { book, history } = snapshot;
   const names = new Map(book.accounts.map((a) => [a.id, a.name]));
+  const purchases = new Map(book.events.filter((e) => e.kind === "purchase").map((e) => [e.id, e]));
   const rows = book.events
-    .filter(isTransaction)
+    .filter(
+      (e) =>
+        isTransaction(e) ||
+        e.kind === "payment" ||
+        e.kind === "purchase" ||
+        ((e.kind === "stock" || e.kind === "gold") && "account" in e),
+    )
     .filter((e) => e.date <= day)
     .reverse()
     .sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? "").localeCompare(a.time ?? ""))
@@ -25,8 +32,18 @@ export function projectActivity(snapshot: ReturnType<Ledger["snapshot"]>, day: s
       event,
       id: event.id,
       version: history.get(event.id)!.at(-1)!.version,
-      account: names.get(event.account)!,
-      destination: event.kind === "transfer" ? names.get(event.destination) : undefined,
+      account:
+        event.kind === "purchase"
+          ? event.credit?.type === "card"
+            ? "•••• " + event.credit.last4
+            : ""
+          : names.get(event.account)!,
+      destination:
+        event.kind === "transfer"
+          ? names.get(event.destination)
+          : event.kind === "payment"
+            ? purchases.get(event.reference)?.merchant
+            : undefined,
     }));
   return { ...snapshot, templates: snapshot.templates.filter(isTransaction), rows, day };
 }

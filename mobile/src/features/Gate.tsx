@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCapture, protectScreen } from "../ui/capture";
 import { ActivityIndicator, AppState, Text, View } from "react-native";
 import type { LocalAccess, Profile } from "../data/access";
 import { AccessContext, type Access } from "../ui/access";
@@ -13,22 +14,31 @@ type State =
   | { view: "home"; device: LocalAccess; profile: Profile; totals: Access["totals"] };
 
 export function Gate({ children }: { children: ReactNode }) {
-  const { t, show, setCurrency } = useDemo();
+  const { t, show, setCurrency, panel } = useDemo();
   const [state, setState] = useState<State>({ view: "boot" });
   const [retry, setRetry] = useState(0);
+  const deviceRef = useRef<LocalAccess | null>(null);
+  const captureFailed = useCallback(() => {
+    deviceRef.current?.lock();
+    deviceRef.current = null;
+    show(null);
+    setState({ view: "failed" });
+  }, [show]);
+  const { reset: blockCapture, ...capture } = useCapture(captureFailed);
   useEffect(() => {
     let disposed = false;
     let device: LocalAccess | undefined;
     let away = AppState.currentState === "background" || AppState.currentState === "inactive";
     function hide() {
       away = true;
+      blockCapture();
       device?.lock();
       show(null);
       setState({ view: "away" });
     }
     function resume() {
       away = false;
-      if (!device) return;
+      if (!device || !deviceRef.current) return;
       device.lock();
       show(null);
       try {
@@ -53,8 +63,10 @@ export function Gate({ children }: { children: ReactNode }) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- exclude the synthetic database from release builds
         const { localDevice }: typeof import("../data/native") = require("../data/native");
         const connection = await localDevice();
+        await protectScreen();
         if (disposed) return;
         device = connection;
+        deviceRef.current = connection;
         if (!away) resume();
       }
     }
@@ -63,10 +75,20 @@ export function Gate({ children }: { children: ReactNode }) {
     });
     return () => {
       disposed = true;
+      deviceRef.current = null;
       device?.lock();
       events.remove();
     };
-  }, [retry, show]);
+  }, [retry, show, blockCapture]);
+
+  // Foreground transitions re-lock the profile. Check the cache only after unlocking.
+  const unlocked = state.view === "home" && state.totals ? state.device : null;
+  useEffect(() => {
+    if (unlocked)
+      void unlocked.refreshPrices().catch(() => {
+        /* Price failures must not prevent offline bookkeeping. */
+      });
+  }, [unlocked]);
 
   if (!__DEV__ || state.view === "failed" || state.view === "readError")
     return (
@@ -92,6 +114,7 @@ export function Gate({ children }: { children: ReactNode }) {
     );
   const { device } = state;
   function fail() {
+    blockCapture();
     device.lock();
     show(null);
     setState({ view: "failed" });
@@ -111,11 +134,13 @@ export function Gate({ children }: { children: ReactNode }) {
     );
   const { profile, totals } = state;
   function lock() {
+    blockCapture();
     device.lock();
     show(null);
     setState({ view: "home", device, profile, totals: null });
   }
   function exit(switching: boolean, reset = false) {
+    blockCapture();
     try {
       if (reset) device.resetDemo();
       else device.logout();
@@ -127,11 +152,24 @@ export function Gate({ children }: { children: ReactNode }) {
     }
   }
   const access: Access = {
+    capture,
+    refreshPrices: (force, feed) => device.refreshPrices(force, feed),
+    marketState: () => device.marketState(),
+    applyPrice(price) {
+      device.applyPrice(price);
+      reload();
+    },
+    setRate(date, rate) {
+      device.setRate(date, rate);
+      reload();
+    },
     refresh() {
       if (!totals) return;
+      void device.refreshPrices(true).catch(() => {});
       try {
         setState({ view: "home", device, profile, totals: device.summary() });
       } catch {
+        blockCapture();
         device.lock();
         show(null);
         setState({ view: "readError" });
@@ -177,7 +215,39 @@ export function Gate({ children }: { children: ReactNode }) {
     },
     wallet(command) {
       device.wallet(command);
-      if (reload()) show(null);
+      if (reload())
+        show(
+          panel &&
+            typeof panel === "object" &&
+            "wallet" in panel &&
+            panel.broker &&
+            command.action === "open" &&
+            command.type === "rdn"
+            ? { stock: "overview", currency: command.currency }
+            : null,
+        );
+    },
+    gold(entry) {
+      device.gold(entry);
+      if (reload())
+        show(
+          entry.action === "sell" || entry.action === "buy"
+            ? { gold: "detail", id: entry.action === "buy" ? entry.id : entry.reference }
+            : { gold: "overview" },
+        );
+    },
+    stock(entry) {
+      device.stock(entry);
+      if (reload()) show({ stock: "detail", currency: entry.currency, ticker: entry.ticker });
+    },
+    credit(entry) {
+      device.credit(entry);
+      if (reload())
+        show({
+          credit: "detail",
+          id: entry.kind === "purchase" ? entry.id : entry.reference,
+          currency: entry.currency,
+        });
     },
     save(input, edit) {
       device.save(input, edit);

@@ -1,9 +1,11 @@
+import { GoldBook } from "./gold";
+import { StockBook } from "./stocks";
 import { Funding, demoPolicyC, type AvailablePolicy } from "./funding";
+import { billing, outstanding, validateCard, type Debt } from "./billing";
 import {
   calendarDay,
   check,
   increase,
-  installmentPlan,
   key,
   money,
   parentCategory,
@@ -12,20 +14,18 @@ import {
   type Fund,
 } from "./model";
 
-type Debt = {
-  remaining: number;
-  paid: number;
-  dueDate?: string;
-  schedule: { date: string; amount: number }[];
-};
+function requiredReserve(debt: Debt, day: string) {
+  if (debt.manual) return debt.remaining;
+  const due = debt.schedule.reduce(
+    (sum, row) => (row.date <= day ? money(sum + row.amount) : sum),
+    0,
+  );
+  return Math.max(0, due - debt.paid);
+}
 function dueReserve(debts: Map<string, Debt>, day: string) {
   let required = 0;
   for (const debt of debts.values()) {
-    const due = debt.schedule.reduce(
-      (total, item) => (item.date <= day ? total + item.amount : total),
-      0,
-    );
-    required = money(required + Math.max(0, due - debt.paid));
+    if (!debt.manual) required = money(required + requiredReserve(debt, day));
   }
   return required;
 }
@@ -69,6 +69,10 @@ export function summarize(
     budgets.set(budget.category, budget.limit);
   }
 
+  const bullion = new GoldBook();
+  const portfolio = new StockBook(book.accounts, currency);
+  let investmentIn = 0,
+    investmentOut = 0;
   const debts = new Map<string, Debt>();
   const funds = new Funding();
   const spent = new Map<string, number>();
@@ -120,9 +124,7 @@ export function summarize(
     if (fund.bucket === "reserve") {
       const obligation = debts.get(fund.goal);
       check(
-        obligation &&
-          !obligation.schedule.length &&
-          funds.goals.get(fund.goal)! <= obligation.remaining,
+        obligation && obligation.manual && funds.goals.get(fund.goal)! <= obligation.remaining,
         "Invalid manual reserve",
       );
     }
@@ -140,13 +142,36 @@ export function summarize(
     check(
       event.kind === "adjustment"
         ? amount !== 0
-        : event.kind === "opening"
+        : event.kind === "opening" ||
+            event.kind === "rate" ||
+            event.kind === "stock" ||
+            event.kind === "gold"
           ? amount >= 0
           : amount > 0,
       "Invalid amount",
     );
     const current = date.startsWith(month);
     switch (event.kind) {
+      case "rate":
+        portfolio.applyRate(event);
+        break;
+      case "gold":
+      case "stock": {
+        const delta = event.kind === "gold" ? bullion.apply(event) : portfolio.apply(event);
+        if ("account" in event) {
+          move(event.account, delta);
+          if (delta < 0)
+            check(
+              balances.get(event.account)! >= 0,
+              event.kind === "stock" ? "Insufficient RDN balance" : "Insufficient gold funds",
+            );
+          if (current) {
+            if (delta > 0) investmentIn = money(investmentIn + delta);
+            else investmentOut = money(investmentOut - delta);
+          }
+        }
+        break;
+      }
       case "opening":
         check(!opened.has(event.account), "Duplicate opening balance");
         opened.add(event.account);
@@ -234,13 +259,25 @@ export function summarize(
       case "debt":
         if (event.dueDate !== undefined)
           check(calendarDay(event.dueDate) >= date, "Due date precedes debt");
-        debts.set(id, { remaining: amount, paid: 0, schedule: [], dueDate: event.dueDate });
+        debts.set(id, {
+          remaining: amount,
+          paid: 0,
+          schedule: [],
+          dueDate: event.dueDate,
+          manual: true,
+        });
         debt = money(debt + amount);
         break;
       case "purchase": {
-        const schedule = event.plan ? installmentPlan(amount, event.plan) : [{ date, amount }];
-        check(schedule[0].date >= date, "Installment precedes purchase");
-        debts.set(id, { remaining: amount, paid: 0, schedule });
+        const schedule = billing(event);
+        if (event.credit?.type === "card") validateCard(debts, event.credit, amount);
+        debts.set(id, {
+          remaining: amount,
+          paid: 0,
+          schedule,
+          credit: event.credit,
+          manual: event.credit?.manual,
+        });
         debt = money(debt + amount);
         if (current) actualSpending = money(actualSpending + amount);
         for (const item of schedule) charge(item.date, event.category, item.amount);
@@ -253,7 +290,24 @@ export function summarize(
         const interest = feeAmount(event.interest);
         if (fee) charge(date, "fees", fee);
         if (interest) charge(date, "interest", interest);
-        if (event.fromFund) {
+        if (event.releaseReserve) {
+          check(!event.fromFund, "Duplicate release");
+          let left = amount;
+          // Releasing an earmark never moves money between bank accounts.
+          const positions = funds
+            .sources()
+            .filter((p) => p.fund.bucket === "reserve" && p.fund.goal === event.reference);
+          positions.sort(
+            (a, b) =>
+              Number(b.fund.account === event.account) - Number(a.fund.account === event.account),
+          );
+          for (const p of positions) {
+            if (!left) break;
+            const used = Math.min(p.amount, left);
+            funds.change(p.fund, -used, balances);
+            left -= used;
+          }
+        } else if (event.fromFund) {
           check(
             event.fromFund.bucket === "reserve" && event.fromFund.goal === event.reference,
             "Wrong reserve",
@@ -280,7 +334,7 @@ export function summarize(
   const due = dueReserve(debts, asOf);
   // Manual liabilities are commitments even when their cash has not been earmarked.
   const manualRequired = [...debts.values()].reduce(
-    (total, d) => (d.schedule.length ? total : money(total + d.remaining)),
+    (total, d) => (!d.manual ? total : money(total + d.remaining)),
     0,
   );
   const unassigned = money(cash - funds.total);
@@ -300,17 +354,35 @@ export function summarize(
   const remainingBudget = new Map<string, number>();
   for (const [category, limit] of budgets)
     remainingBudget.set(category, money(limit - (budgetSpent.get(category) ?? 0)));
-  const cashOut = money(operatingOut + debtOut);
+  cashIn = money(cashIn + investmentIn);
+  const cashOut = money(operatingOut + debtOut + investmentOut);
   // An expense recognition schedule is not a statement due date.
   let nextBill: { date: string; amount: number } | null = null;
-  for (const { dueDate, remaining } of debts.values()) {
-    if (!dueDate || remaining === 0) continue;
-    if (!nextBill || dueDate < nextBill.date) nextBill = { date: dueDate, amount: remaining };
-    else if (dueDate === nextBill.date) nextBill.amount = money(nextBill.amount + remaining);
+  let autoLeft = funded;
+  for (const [id, d] of debts) {
+    d.required = requiredReserve(d, asOf);
+    d.funded = d.manual ? funds.reservedFor(id) : Math.min(d.required, autoLeft);
+    if (!d.manual) autoLeft -= d.funded;
+    const rows = d.schedule.length ? outstanding(d) : [{ due: d.dueDate, left: d.remaining }];
+    for (const { due: dueDate, left } of rows) {
+      if (!dueDate || !left) continue;
+      d.dueDate ??= dueDate;
+      if (!nextBill || dueDate < nextBill.date) nextBill = { date: dueDate, amount: left };
+      else if (dueDate === nextBill.date) nextBill.amount = money(nextBill.amount + left);
+    }
   }
-  const assets = money(money(cash + otherAssets) + receivable);
+  const stocks = portfolio.report();
+  const gold = bullion.report();
+  const assets = money(
+    money(money(cash + otherAssets) + receivable + stocks.value) + gold.pricedValue,
+  );
   return {
     nextBill,
+    stocks,
+    gold,
+    partialValuation: gold.missing > 0,
+    investmentIn,
+    investmentOut,
     debts,
     assets,
     otherAssets,

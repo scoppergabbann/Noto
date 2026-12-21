@@ -27,21 +27,35 @@ export type TransactionPanel = {
   version: number;
 };
 export type WalletPanel = {
-  wallet:
-    | "open"
-    | "account"
-    | "archive"
-    | "adjust"
-    | "allocate"
-    | "budget"
-    | "liability"
-    | "goals"
-    | "budgets";
+  wallet: "open" | "account" | "archive" | "adjust" | "allocate" | "budget" | "goals" | "budgets";
   currency: Currency;
   id?: string;
   month?: string;
+  reserveFor?: string;
+  broker?: boolean;
+};
+export type CreditPanel = {
+  credit: "detail" | "purchase" | "pay" | "card" | "forecast";
+  currency: Currency;
+  id?: string;
+};
+export type StockPanel = {
+  stock: "overview" | "holdings" | "watchlist" | "detail" | "record";
+  currency: Currency;
+  ticker?: string;
+  action?: import("../../../shared/finance").StockEntry["action"];
+  from?: "overview" | "holdings" | "watchlist";
+};
+export type GoldPanel = {
+  gold: "overview" | "inventory" | "history" | "detail" | "buy" | "sell" | "quote" | "goal";
+  id?: string;
+  from?: "inventory" | "history" | "overview";
 };
 export type Panel =
+  | { market: import("../data/market").Feed }
+  | GoldPanel
+  | StockPanel
+  | CreditPanel
   | WalletPanel
   | TransactionPanel
   | "profile"

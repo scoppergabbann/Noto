@@ -3,6 +3,7 @@ import { color } from "./theme";
 
 const pie = "M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z";
 const paths = {
+  gold: "M3 15l3-6 10-4 5 6-3 6-10 3zM3 15l5 1 13-5M8 16v4M6 9l6 3 4-7",
   bank: "M2 9 12 3l10 6H2ZM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20",
   cashAccount: "M2 5h20v14H2zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M5 12h.1M19 12h.1",
   asset: "M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10",
@@ -82,7 +83,7 @@ const ridges = [
   "M169 109C191 96 195 95 228 104S303 67 355 99",
 ];
 
-export function Sunrise() {
+export function Sunrise({ base = color.coffee }: { base?: string } = {}) {
   return (
     <Svg
       width="100%"
@@ -96,24 +97,25 @@ export function Sunrise() {
           <Stop stopColor="#F1AC60" />
           <Stop offset="1" stopColor="#BE6C32" />
         </LinearGradient>
-        <LinearGradient id="horizon" x1="0" y1="0" x2="1" y2="0">
+        <LinearGradient id="horizon" x1="0%" y1="0%" x2="100%" y2="0%">
           <Stop stopColor="#D98442" stopOpacity="0" />
-          <Stop offset="0.58" stopColor="#F5B661" />
+          <Stop offset="0.58" stopColor="#F5B661" stopOpacity="0.2" />
+          <Stop offset="0.76" stopColor="#F5B661" />
           <Stop offset="1" stopColor="#CD7D3D" />
         </LinearGradient>
-        <LinearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-          <Stop stopColor="#67412D" />
-          <Stop offset="1" stopColor={color.coffee} />
+        <LinearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
+          <Stop stopColor="#A55C31" stopOpacity={0.24} />
+          <Stop offset="1" stopColor="#A55C31" stopOpacity={0} />
         </LinearGradient>
       </Defs>
       <Rect width="350" height="110" fill="url(#sky)" />
-      <G stroke="#F8BC72" strokeLinecap="round" strokeWidth="1">
+      <G stroke="#F8BC72" strokeLinecap="round" strokeWidth="1" transform="translate(0 5)">
         {Array.from({ length: 11 }, (_, i) => (
           <Path key={i} d="M293 7V26" transform={`rotate(${(i - 5) * 15} 293 56)`} />
         ))}
         <Circle cx={293} cy={56} r={23} fill="url(#sun)" />
       </G>
-      <Path d={ridges[0] + "V110H78Z"} fill={color.coffee} />
+      <Path d={ridges[0] + "V110H78Z"} fill={base} />
       {ridges.map((d, i) => (
         <Path key={d} d={d} fill="none" stroke="url(#horizon)" strokeWidth={i === 0 ? 1.2 : 0.8} />
       ))}

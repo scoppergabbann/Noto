@@ -1,13 +1,13 @@
 import * as SecureStore from "expo-secure-store";
 import { getRandomValues, randomUUID } from "expo-crypto";
 import { openDatabaseAsync } from "expo-sqlite";
-import { preventScreenCaptureAsync } from "expo-screen-capture";
+import { protectScreen } from "../ui/capture";
 import { LocalAccess } from "./access";
 
 let pending: Promise<LocalAccess> | undefined;
 async function connect() {
   if (!__DEV__ || !(await SecureStore.isAvailableAsync())) throw new Error("Unavailable");
-  await preventScreenCaptureAsync("noto");
+  await protectScreen();
   const db = await openDatabaseAsync("noto-demo.db");
   return new LocalAccess(db, SecureStore, () => getRandomValues(new Uint8Array(32)), randomUUID);
 }

@@ -35,6 +35,125 @@ afterEach(() => {
   file.close();
   rmSync(dir, { recursive: true, force: true });
 });
+it("persists one card obligation across retries, releases only linked reserves and rolls back invalid payments", () => {
+  const clock = device();
+  clock.setDay("2027-01-01");
+  const app = clock.load();
+  const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
+  app.enroll("guided", app.challenge(pin), pin, { name: "Bank", amount: 20000000 });
+  clock.setDay("2027-02-28");
+  const bank = app.accounts("IDR")[0].id;
+  const e = {
+    kind: "purchase",
+    id: "new-card",
+    merchant: "Phone",
+    amount: 12000000,
+    date: "2027-01-28",
+    currency: "IDR",
+    category: "other",
+    plan: { first: "2027-02-01", count: 12 },
+    credit: { type: "card", last4: "0199", closing: 10, due: 25, limit: 12000000, manual: true },
+  } as const;
+  app.credit(e);
+  app.credit(e);
+  expect(app.summary().wallet.debt).toBe(12000000);
+  app.wallet({
+    action: "allocate",
+    currency: "IDR",
+    date: "2027-02-01",
+    id: "a",
+    amount: 300000,
+    toFund: { goal: e.id, bucket: "reserve", account: bank },
+  });
+  app.wallet({
+    action: "allocate",
+    currency: "IDR",
+    date: "2027-02-01",
+    id: "b",
+    amount: 700000,
+    toFund: { goal: e.id, bucket: "reserve", account: null },
+  });
+  const p = {
+    kind: "payment",
+    id: "partial",
+    date: "2027-02-05",
+    currency: "IDR",
+    account: bank,
+    amount: 400000,
+    releaseReserve: true,
+    reference: e.id,
+  } as const;
+  app.credit(p);
+  app.credit(p);
+  expect(app.summary().wallet).toMatchObject({ cash: 19600000, debt: 11600000, reserve: 600000 });
+  expect(() => app.credit({ ...p, amount: 700000 })).toThrow();
+  expect(() => app.credit({ ...p, id: "over", amount: 12000000 })).toThrow();
+  const rest = { ...p, id: "rest", amount: 600000, date: "2027-02-08" };
+  app.credit(rest);
+  expect(app.summary().wallet).toMatchObject({
+    cash: 19000000,
+    debt: 11000000,
+    reserve: 0,
+    netWorth: 8000000,
+  });
+  expect(app.summary().activity.rows).toHaveLength(3);
+  app.lock();
+  expect(() => app.credit({ ...p, id: "x" })).toThrow();
+  expect(app.unlock(pin)).toBe(true);
+  expect(app.summary().debt).toBe(11000000);
+});
+
+it("reverses a settlement once, keeps the statement intact and prevents orphan payments", () => {
+  ledger.createAccount(account);
+  const date = "2027-01-12";
+  ledger.post({
+    kind: "opening",
+    id: "initial",
+    account: "bank",
+    currency: "IDR",
+    amount: 1000000,
+    date,
+  });
+  const purchase = {
+    kind: "purchase",
+    id: "bag",
+    category: "other",
+    amount: 500000,
+    currency: "IDR",
+    date,
+    merchant: "Bag",
+    credit: { type: "card", last4: "1234", limit: 1000000, closing: 10, due: 28 },
+  } as const;
+  ledger.credit(purchase, date);
+  const pay = {
+    kind: "payment",
+    id: "pay",
+    date,
+    reference: "bag",
+    account: "bank",
+    currency: "IDR",
+    amount: 500000,
+    releaseReserve: true,
+  } as const;
+  ledger.credit(pay, date);
+  expect(() => ledger.reverse("bag", 1)).toThrow();
+  expect(summarize(ledger.read(), date, "IDR")).toMatchObject({
+    debt: 0,
+    reserve: 0,
+    cash: 500000,
+    available: 500000,
+  });
+  ledger.reverse("pay", 1);
+  ledger.reverse("pay", 1);
+  ledger.credit(pay, date);
+  expect(summarize(ledger.read(), date, "IDR")).toMatchObject({
+    debt: 500000,
+    reserve: 500000,
+    cash: 1000000,
+    available: 500000,
+  });
+});
+
 const account = { id: "bank", name: "Bank", currency: "IDR" } as const;
 function device() {
   const values = new Map<string, string>();
@@ -56,6 +175,9 @@ function device() {
   return {
     load,
     values,
+    setDay: (day: string) => {
+      now = Date.parse(day + "T00:00:00Z");
+    },
     advance: () => {
       now += 61_000;
     },
@@ -279,7 +401,7 @@ it("migrates a locked v3 demo before quick input without losing shortcuts or cha
   const before = first.summary().wallet;
   first.lock();
   db.execSync(
-    "ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=3",
+    "DROP TABLE market_price; DROP TABLE market_feed; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=3",
   );
   file.close();
   open();
@@ -501,10 +623,10 @@ it("limits locked writes to new input and separates fresh, guided and demo data"
   // Simulate an existing Phase 05 database before the first unlock after upgrading.
   app.lock();
   db.execSync(
-    "DROP TABLE shortcuts; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=2",
+    "DROP TABLE market_price; DROP TABLE market_feed; DROP TABLE shortcuts; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=2",
   );
   app.resetDemo();
-  expect(db.getAllSync("PRAGMA user_version")).toEqual([{ user_version: 4 }]);
+  expect(db.getAllSync("PRAGMA user_version")).toEqual([{ user_version: migrations.length }]);
   expect(app.active()).toBeNull();
   expect(app.select("guided")).toBe(true);
   expect(() => app.summary()).toThrow();
@@ -822,5 +944,338 @@ it("replays the February installment example from the journal after reopen", () 
     reserve: 1_000_000,
     cashOut: 0,
     monthlyExpense: 1_000_000,
+  });
+});
+
+it("records one RDN settlement per request and protects owners, reversals and later sales", () => {
+  const date = "2027-01-31",
+    today = "2027-02-01";
+  ledger.wallet(
+    { action: "open", id: "a", type: "rdn", amount: 5000, name: "Broker", currency: "USD", date },
+    today,
+  );
+  const buy = {
+    kind: "stock",
+    action: "buy",
+    account: "a",
+    id: "trade",
+    currency: "USD",
+    exchange: "US",
+    ticker: "SYN",
+    amount: 2000,
+    units: 2000000,
+    price: 1000,
+    fx: 1500000,
+    fee: 0,
+    tax: 0,
+    date,
+  } as const;
+  expect(() => new Ledger(db, "bob").stock(buy, today)).toThrow();
+  expect(() => ledger.stock({ ...buy, date: "2027-01-30" }, today)).toThrow();
+  expect(() => ledger.stock({ ...buy, date: "2027-02-02" }, today)).toThrow();
+  ledger.stock(buy, today);
+  ledger.stock(buy, today);
+  expect(() => ledger.stock({ ...buy, ticker: "TWO" }, today)).toThrow();
+  const sell = {
+    ...buy,
+    id: "sale",
+    action: "sell",
+    date: today,
+    amount: 1200,
+    price: 1200,
+    units: 1000000,
+  } as const;
+  ledger.stock(sell, today);
+  expect(() => ledger.reverse(buy.id, 1)).toThrow();
+  expect(() =>
+    ledger.stock({ ...sell, id: "oversell", units: 2000000, amount: 2400 }, today),
+  ).toThrow();
+  expect(ledger.version("oversell")).toBe(0);
+  file.close();
+  open();
+  ledger = new Ledger(db, "alice");
+  expect(summarize(ledger.read(), date, "USD")).toMatchObject({
+    cash: 3000,
+    cashFlow: -2000,
+    netWorth: 5000,
+  });
+  expect(summarize(ledger.read(), today, "USD")).toMatchObject({
+    cash: 4200,
+    cashFlow: 1200,
+    netWorth: 5400,
+    actualSpending: 0,
+  });
+  ledger.wallet({ action: "archive", account: "a", archived: true }, today);
+  expect(() => ledger.stock({ ...sell, id: "archived" }, today)).toThrow();
+  ledger.reverse(sell.id, 1);
+  ledger.reverse(buy.id, 1);
+  ledger.stock(buy, today);
+  expect(summarize(ledger.read(), today, "USD")).toMatchObject({
+    cash: 5000,
+    netWorth: 5000,
+    cashFlow: 0,
+  });
+});
+
+it("persists distinct gold bars with one sale, one cash settlement and an owner-scoped reversal", () => {
+  const date = "2027-01-31",
+    today = "2027-02-01";
+  const other = new Ledger(db, "bob");
+  for (const book of [ledger, other])
+    book.wallet(
+      { action: "open", id: "a", type: "bank", amount: 5000000, name: "A", currency: "IDR", date },
+      today,
+    );
+  const buy = {
+    id: "gold.A",
+    kind: "gold",
+    action: "buy",
+    currency: "IDR",
+    date,
+    account: "a",
+    brand: "Antam",
+    weightMg: 1000,
+    price: 990000,
+    fee: 10000,
+    amount: 1000000,
+  } as const;
+  const second = { ...buy, id: "gold.B", price: 1090000, amount: 1100000 };
+  const sale = {
+    id: "sale",
+    kind: "gold",
+    action: "sell",
+    currency: "IDR",
+    date: today,
+    account: "a",
+    reference: second.id,
+    price: 1200000,
+    fee: 5000,
+    amount: 1195000,
+  } as const;
+  expect(() => ledger.gold({ ...buy, date: "2027-02-03" }, today)).toThrow();
+  expect(() => ledger.gold({ ...buy, date: "2027-01-30" }, today)).toThrow();
+  ledger.gold(buy, today);
+  ledger.gold(buy, today);
+  ledger.gold(second, today);
+  expect(() => other.gold(sale, today)).toThrow();
+  ledger.gold(sale, today);
+  ledger.gold(sale, today);
+  expect(() => ledger.gold({ ...sale, id: "soldTwice" }, today)).toThrow();
+  expect(() => ledger.reverse(second.id, 1)).toThrow();
+  expect(ledger.version("soldTwice")).toBe(0);
+  expect(() => ledger.gold({ ...buy, weightMg: 500 }, today)).toThrow();
+  file.close();
+  open();
+  ledger = new Ledger(db, "alice");
+  const jan = summarize(ledger.read(), date, "IDR");
+  expect(jan.gold.held).toHaveLength(2);
+  expect(jan.cashFlow).toBe(-2100000);
+  const feb = summarize(ledger.read(), today, "IDR");
+  expect(feb.gold.held.map((p) => p.buy.id)).toEqual(["gold.A"]);
+  expect(feb).toMatchObject({
+    cashFlow: 1195000,
+    cash: 4095000,
+    actualSpending: 0,
+    monthlyExpense: 0,
+    gold: { realized: 95000, cost: 1000000 },
+  });
+  ledger.reverse("sale", 1);
+  ledger.gold(sale, today);
+  expect(summarize(ledger.read(), today, "IDR").gold.held).toHaveLength(2);
+  ledger.restore("sale", 2);
+  expect(summarize(ledger.read(), today, "IDR").gold.realized).toBe(95000);
+  ledger.wallet({ action: "archive", account: "a", archived: true }, today);
+  expect(() => ledger.gold({ ...buy, id: "inactive" }, today)).toThrow();
+});
+
+it("upgrades a v4 portfolio and applies only confirmed, matching demo prices without changing units", async () => {
+  const { load } = device();
+  const app = load();
+  const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
+  app.enroll("fresh", app.challenge(pin), pin);
+  const date = app.today();
+  app.wallet({
+    id: "br",
+    action: "open",
+    type: "rdn",
+    currency: "USD",
+    date,
+    amount: 10000,
+    name: "Broker",
+  });
+  app.wallet({
+    id: "bank",
+    action: "open",
+    type: "bank",
+    currency: "IDR",
+    date,
+    amount: 4000000,
+    name: "Bank",
+  });
+  app.stock({
+    kind: "stock",
+    id: "stock",
+    action: "buy",
+    exchange: "US",
+    ticker: "XYZ",
+    currency: "USD",
+    date,
+    price: 1000,
+    units: 2000000,
+    amount: 2000,
+    fee: 0,
+    tax: 0,
+    account: "br",
+    fx: 1500000,
+  });
+  app.gold({
+    kind: "gold",
+    id: "bar",
+    action: "buy",
+    date,
+    weightMg: 1000,
+    brand: "Antam",
+    currency: "IDR",
+    account: "bank",
+    price: 1000000,
+    amount: 1000000,
+    fee: 0,
+  });
+  db.execSync("DROP TABLE market_price; DROP TABLE market_feed; PRAGMA user_version=4");
+  expect(app.summary().wallet.gold.missing).toBe(1);
+  const data = await app.refreshPrices();
+  const getUsd = () => summarize(app.summary().activity.book, date, "USD");
+  const us = data.US.prices.find((p) => p.symbol === "XYZ")!;
+  const gold = data.gold.prices.find((p) => p.symbol === "Antam.1000")!;
+  expect(getUsd().stocks.value).toBe(2000);
+  expect(() => app.applyPrice({ ...us, value: 1 })).toThrow();
+  expect(() => app.applyPrice(data.IDX.prices[0])).toThrow();
+  app.applyPrice(us);
+  expect(getUsd()).toMatchObject({
+    cash: 8000,
+    stocks: { value: 4800, positions: [{ units: 2000000, cost: 2000 }], fx: { rate: 1500000 } },
+  });
+  expect(() => app.applyPrice(us)).toThrow();
+  app.applyPrice(data.fx.prices[0]);
+  expect(getUsd().stocks.valueIdr).toBe(772800);
+  app.setRate(date, 1600000);
+  expect(getUsd().stocks.valueIdr).toBe(768000);
+  expect(() => app.applyPrice(data.fx.prices[0])).toThrow();
+  app.stock({
+    kind: "stock",
+    id: "another",
+    action: "watch",
+    ticker: "DEMO",
+    currency: "USD",
+    exchange: "US",
+    sector: "Demo",
+    watched: true,
+    amount: 0,
+    date,
+  });
+  app.stock({
+    kind: "stock",
+    id: "payout",
+    action: "dividend",
+    ticker: "XYZ",
+    currency: "USD",
+    exchange: "US",
+    gross: 100,
+    fee: 0,
+    tax: 0,
+    account: "br",
+    fx: 1500000,
+    date,
+    amount: 100,
+  });
+  expect(getUsd().stocks.fx?.rate).toBe(1600000);
+  app.applyPrice(gold);
+  expect(app.summary().wallet.gold).toMatchObject({ weightMg: 1000, value: 1180000 });
+  app.gold({
+    kind: "gold",
+    action: "quote",
+    id: "manual",
+    date,
+    weightMg: 1000,
+    brand: "Antam",
+    currency: "IDR",
+    amount: 0,
+    price: 1100000,
+    basis: "piece",
+  });
+  app.stock({
+    kind: "stock",
+    id: "manualstock",
+    action: "quote",
+    exchange: "US",
+    ticker: "XYZ",
+    date,
+    currency: "USD",
+    price: 2700,
+    fx: 1600000,
+    amount: 0,
+  });
+  await app.refreshPrices(true);
+  expect(() => app.applyPrice(gold)).toThrow();
+  expect(() => app.applyPrice(us)).toThrow();
+  expect(getUsd().stocks.value).toBe(5400);
+  expect(app.summary().wallet.gold.value).toBe(1100000);
+  expect(app.summary().activity.rows).toHaveLength(3);
+  app.lock();
+  expect(() => app.setRate(date, 1600000)).toThrow("Locked");
+  expect(() => app.marketState()).toThrow("Locked");
+  expect(() => app.applyPrice(gold)).toThrow("Locked");
+});
+it("erases demo price caches on reset and never exposes a previous profile's data", async () => {
+  const { load } = device();
+  const app = load();
+  const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
+  app.enroll("demo", app.challenge(pin), pin);
+  await app.refreshPrices();
+  expect(db.getAllSync("SELECT * FROM market_price").length).toBeGreaterThan(0);
+  app.resetDemo();
+  expect(db.getAllSync("SELECT * FROM market_price")).toEqual([]);
+  expect(db.getAllSync("SELECT * FROM market_feed")).toEqual([]);
+});
+
+it("only revalues matching IDX symbols and keeps the original lots and cash flow", async () => {
+  const { load } = device();
+  const app = load();
+  const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
+  app.enroll("fresh", app.challenge(pin), pin);
+  const date = app.today();
+  app.wallet({
+    id: "br",
+    action: "open",
+    type: "rdn",
+    currency: "IDR",
+    date,
+    amount: 500000,
+    name: "Broker",
+  });
+  app.stock({
+    kind: "stock",
+    id: "stock",
+    action: "buy",
+    exchange: "IDX",
+    ticker: "SYNT",
+    currency: "IDR",
+    date,
+    price: 1000,
+    units: 100000000,
+    amount: 100000,
+    fee: 0,
+    tax: 0,
+    account: "br",
+    fx: 10000,
+  });
+  const data = await app.refreshPrices();
+  expect(() => app.applyPrice(data.US.prices.find((p) => p.symbol === "SYNT")!)).toThrow();
+  app.applyPrice(data.IDX.prices.find((p) => p.symbol === "SYNT")!);
+  expect(app.summary().wallet).toMatchObject({
+    cash: 400000,
+    netWorth: 525000,
+    cashFlow: -100000,
+    stocks: { value: 125000, positions: [{ units: 100000000, cost: 100000 }] },
   });
 });

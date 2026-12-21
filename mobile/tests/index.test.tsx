@@ -1,11 +1,23 @@
 import { act, fireEvent, renderRouter, screen, testRouter } from "expo-router/testing-library";
-import { AccessibilityInfo, AppState, Keyboard, useWindowDimensions } from "react-native";
+import {
+  AccessibilityInfo,
+  AppState,
+  BackHandler,
+  Keyboard,
+  useWindowDimensions,
+} from "react-native";
 import { localDevice } from "../src/data/native";
 import { activityMonth } from "../src/data/activity";
 import { LocalAccess } from "../src/data/access";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
 import { formatMoney } from "../src/ui/copy";
+import { allowScreenCaptureAsync, preventScreenCaptureAsync } from "expo-screen-capture";
+
+jest.mock("expo-screen-capture", () => ({
+  allowScreenCaptureAsync: jest.fn(async () => {}),
+  preventScreenCaptureAsync: jest.fn(async () => {}),
+}));
 
 jest.mock("../src/data/native", () => ({ localDevice: jest.fn() }));
 jest.mock("expo-font", () => ({ useFonts: () => [true, null] }));
@@ -101,6 +113,92 @@ it("supports the accessibility chooser and keeps the panel above the system inse
 async function press(name: string) {
   await fireEvent.press(screen.getByLabelText(name));
 }
+
+async function setScreenshots(value: boolean) {
+  await fireEvent(screen.getByRole("switch"), "change", { nativeEvent: { value } });
+}
+
+it("accepts native switch changes in both directions and keeps the choice when reopening Profile", async () => {
+  await unlocked();
+  await press("Profile");
+  const body = screen.getByTestId("sheet-body");
+  jest.mocked(allowScreenCaptureAsync).mockClear();
+  await setScreenshots(true);
+  expect(allowScreenCaptureAsync).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("switch", { checked: true })).toBeVisible();
+  expect(screen.getByTestId("sheet-body")).toBe(body);
+  await press("Close");
+  await press("Profile");
+  expect(screen.getByRole("switch", { checked: true })).toBeVisible();
+  jest.mocked(preventScreenCaptureAsync).mockClear();
+  await setScreenshots(false);
+  expect(preventScreenCaptureAsync).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("switch", { checked: false })).toBeVisible();
+  await press("Close");
+  await press("Profile");
+  expect(screen.getByRole("switch", { checked: false })).toBeVisible();
+});
+
+it("keeps the switch steady while Android is busy and ignores a late grant after locking", async () => {
+  const back = jest.spyOn(BackHandler, "addEventListener");
+  await unlocked();
+  await press("Profile");
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  jest.mocked(allowScreenCaptureAsync).mockReturnValueOnce(pending);
+  jest.mocked(preventScreenCaptureAsync).mockClear();
+  await setScreenshots(true);
+  expect(screen.getByRole("switch", { checked: true, busy: true })).toBeDisabled();
+  await act(() => {
+    const handler = back.mock.calls.findLast(([type]) => type === "hardwareBackPress")![1];
+    expect(handler({ type: "hardwareBackPress", timeStamp: Date.now() })).toBe(true);
+  });
+  expect(screen.queryByRole("switch")).toBeNull();
+  await press("Lock balances");
+  await act(async () => {
+    finish();
+    await pending;
+  });
+  expect(preventScreenCaptureAsync).toHaveBeenCalledWith("noto");
+  await press("Unlock balances");
+  await typePin();
+  await press("Profile");
+  expect(screen.getByRole("switch", { checked: false })).toBeVisible();
+}, 15000);
+
+it("keeps capture disabled on native failure and allows a retry in Indonesian", async () => {
+  await unlocked();
+  await press("Profile");
+  await fireEvent.press(screen.getByText("Bahasa Indonesia"));
+  jest.mocked(allowScreenCaptureAsync).mockRejectedValueOnce(new Error("Unavailable"));
+  await setScreenshots(true);
+  expect(screen.getByText("Screenshot masih diblokir. Coba lagi.")).toBeVisible();
+  expect(screen.getByRole("switch", { checked: false })).toBeVisible();
+  await setScreenshots(true);
+  expect(screen.getByText("Aktif")).toBeVisible();
+  jest.mocked(preventScreenCaptureAsync).mockClear();
+  await fireEvent.press(screen.getByText("Ganti profil"));
+  expect(preventScreenCaptureAsync).toHaveBeenCalledWith("noto");
+});
+
+it("permits captures only during an unlocked session and revokes permission on lock", async () => {
+  await unlocked();
+  await press("Profile");
+  await fireEvent.press(screen.getByText("Allow screenshots"));
+  expect(allowScreenCaptureAsync).toHaveBeenCalledWith("noto");
+  expect(screen.getByRole("switch", { checked: true })).toBeVisible();
+  await fireEvent.press(screen.getByText("Allow screenshots"));
+  expect(screen.getByRole("switch", { checked: false })).toBeVisible();
+  await setScreenshots(true);
+  jest.mocked(preventScreenCaptureAsync).mockClear();
+  await press("Close");
+  await press("Lock balances");
+  expect(preventScreenCaptureAsync).toHaveBeenCalledWith("noto");
+  await press("Profile");
+  expect(screen.queryByRole("switch")).toBeNull();
+});
 
 it("creates a PIN with leading zero, rejects a mismatch and signs out without exposing history", async () => {
   await renderRouter("./app");
@@ -214,7 +312,9 @@ it("pages through the three balances and removes details, activity and progress 
   expect(screen.queryByTestId("budget-chart")).toBeNull();
   expect(screen.queryByTestId("recent-row")).toBeNull();
   expect(screen.queryByLabelText("How this is calculated")).toBeNull();
-  expect(screen.queryByText(/IDR|Bank A|28%|Coffee/, { includeHiddenElements: true })).toBeNull();
+  expect(
+    screen.queryByText(/IDR|Rp\d|Bank A|28%|Coffee/, { includeHiddenElements: true }),
+  ).toBeNull();
   await press("Show Cash Balance card");
   expect(screen.getByLabelText("Unlock balances")).toBeVisible();
 }, 15000);
@@ -363,6 +463,113 @@ it("keeps templates and merchant suggestions behind the PIN and duplicates only 
   expect(screen.queryByText("Private café", { includeHiddenElements: true })).toBeNull();
 }, 20000);
 
+it("pays the opening card once after preview and revokes screenshots on background", async () => {
+  const events = jest.spyOn(AppState, "addEventListener");
+  await unlocked();
+  await press("Profile");
+  await setScreenshots(true);
+  await press("Close");
+  await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
+  await fireEvent.press(screen.getByText("Card payment"));
+  await fireEvent.changeText(screen.getByLabelText("Principal"), "400000");
+  await fireEvent.press(screen.getByText("Review impact"));
+  expect(device.summary().debt).toBe(2000000);
+  await fireEvent.press(screen.getByText("Confirm payment"));
+  expect(device.summary()).toMatchObject({
+    debt: 1600000,
+    cash: 27600000,
+    reserve: 1600000,
+    available: 8000000,
+  });
+  expect(screen.getByText("Payment history")).toBeVisible();
+  jest.mocked(preventScreenCaptureAsync).mockClear();
+  await act(() =>
+    events.mock.calls
+      .filter(([type]) => type === "change")
+      .forEach(([, fn]) => fn("background" as never)),
+  );
+  expect(preventScreenCaptureAsync).toHaveBeenCalledWith("noto");
+  expect(screen.queryByText("Payment history", { includeHiddenElements: true })).toBeNull();
+  expect(() => device.summary()).toThrow();
+}, 20000);
+
+it("links the Home bill to the same credit detail in Indonesian with large text", async () => {
+  jest
+    .mocked(useWindowDimensions)
+    .mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: 2 });
+  await unlocked();
+  await press("Profile");
+  await fireEvent.press(screen.getByText("Bahasa Indonesia"));
+  await press("Tutup");
+  await fireEvent.press(screen.getByText("Jatuh tempo 5 Feb 2027"));
+  expect(screen.getByText("Riwayat pembayaran")).toBeVisible();
+  await press("Tutup");
+  await press("Dompet");
+  await fireEvent.press(screen.getByRole("tab", { name: "Utang" }));
+  expect(screen.getByText("5 Feb 2027")).toBeVisible();
+  await fireEvent.press(screen.getByText("Lunas"));
+  expect(screen.queryByText("Saldo awal kartu")).toBeNull();
+  await fireEvent.press(screen.getByText("Aktif"));
+  await fireEvent.press(screen.getByText("Saldo awal kartu"));
+  expect(screen.getByText("Riwayat pembayaran")).toBeVisible();
+}, 20000);
+
+it("keeps the compact Wallet readable and links the original demo card to its next payment", async () => {
+  jest
+    .mocked(useWindowDimensions)
+    .mockReturnValue({ width: 384, height: 832, scale: 2, fontScale: 1.18 });
+  await unlocked();
+  await press("Show Available to Spend card");
+  expect(screen.queryByText("Demo estimate")).toBeNull();
+  await press("Wallet");
+  expect(screen.getByText("Rp26.000.000")).toBeVisible();
+  await fireEvent.press(screen.getByText("30D"));
+  expect(screen.getByRole("radio", { name: "30 days", checked: true })).toBeVisible();
+  await fireEvent.press(screen.getByText("6M"));
+  expect(screen.getByText("Jan 2027")).toBeVisible();
+  await fireEvent.press(screen.getByRole("tab", { name: "Assets" }));
+  expect(screen.getAllByText("E-wallet")).toHaveLength(1);
+  expect(screen.getByText("Rp15.000.000")).toBeVisible();
+  await fireEvent.press(screen.getByRole("tab", { name: "Liabilities" }));
+  expect(screen.getByText("Upcoming payments")).toBeVisible();
+  expect(screen.queryByText(/2027-02-05/)).toBeNull();
+  await fireEvent.press(screen.getByText("Feb 5, 2027"));
+  expect(screen.getByText("Payment history")).toBeVisible();
+  expect(device.summary().debt).toBe(2000000);
+}, 20000);
+
+it("adds an installment in Wallet and navigates to card, forecast and Activity", async () => {
+  await unlocked();
+  await press("Wallet");
+  await fireEvent.press(screen.getByRole("tab", { name: "Liabilities" }));
+  await fireEvent.press(screen.getByText("Add purchase or installment"));
+  await fireEvent.press(screen.getByText("Installments"));
+  for (const [label, val] of [
+    ["Last 4 digits only", "0578"],
+    ["Credit limit", "15000000"],
+    ["Statement day (1–31)", "10"],
+    ["Payment day (1–31)", "25"],
+    ["Purchase name", "Demo phone"],
+    ["Amount", "12000000"],
+    ["First expense date (YYYY-MM-DD)", "2027-02-01"],
+  ]) {
+    await fireEvent.changeText(screen.getByLabelText(label), val);
+  }
+  await fireEvent.press(screen.getByText("Review impact"));
+  await fireEvent.press(screen.getByText("Confirm purchase"));
+  expect(screen.getByText("0 of 12 paid")).toBeVisible();
+  expect(device.summary()).toMatchObject({ cash: 28000000, debt: 14000000, reserve: 2000000 });
+  await fireEvent.press(screen.getByText("Credit card •••• 0578"));
+  expect(screen.getByText(/Available credit/)).toBeVisible();
+  await press("Close");
+  await fireEvent.press(screen.getByText("12-month forecast"));
+  expect(screen.getByText("Select a month for details")).toBeVisible();
+  await press("Close");
+  await press("Activity");
+  await fireEvent.press(screen.getByText("Demo phone"));
+  expect(screen.getByText("Payment schedule")).toBeVisible();
+}, 20000);
+
 it("adds, reconciles and archives an RDN through Wallet and preserves its audit trail", async () => {
   await unlocked();
   await press("Wallet");
@@ -489,7 +696,7 @@ it("opens an expense on tap, switches to the six choices and clears temporary in
   expect(screen.getByText(formatMoney(800, "IDR", "en"))).toBeVisible();
   await press("Choose transaction type");
   await fireEvent.press(screen.getByText("Card payment"));
-  expect(screen.getByText("Saving unavailable")).toBeVisible();
+  expect(screen.getByText("Select a purchase or debt")).toBeVisible();
   await press("Close");
   await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
   for (const label of [
@@ -552,3 +759,185 @@ it("responds to reduced motion, the keyboard and app backgrounding", async () =>
   );
   expect(screen.queryByLabelText("Note")).toBeNull();
 });
+
+it("records an IDX lot from Quick Add, shows it in Wallet and hides stocks after locking", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  const fill = async (label: string, value: string) =>
+    fireEvent.changeText(screen.getByLabelText(label), value);
+  await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
+  await tap("Investment");
+  await tap("Add broker account");
+  await fill("Name", "Demo broker");
+  await fill("Opening balance · IDR", "500000");
+  await fireEvent.press(screen.getByRole("button", { name: "Add account" }));
+  await tap("Record entry");
+  await fill("Ticker", "synt");
+  await fill("Lots", "1");
+  await fill("Price per share · IDR", "1000");
+  await tap("Review impact");
+  expect(screen.getByText("Rp400.000")).toBeVisible();
+  await tap("Save entry");
+  expect(screen.getByText("SYNT · IDX")).toBeVisible();
+  expect(device.summary().wallet.stocks.value).toBe(100000);
+  expect(device.summary().wallet.cash).toBe(28400000);
+  expect(device.summary().wallet.netWorth).toBe(26500000);
+  await press("Close");
+  expect(screen.getByText("Buy · SYNT")).toBeVisible();
+  await tap("Buy · SYNT");
+  await tap("Track ticker");
+  await fill("Sector", "Synthetic");
+  await fill("Target price · IDR", "1200");
+  await tap("Review impact");
+  await tap("Save entry");
+  await press("Close");
+  await press("Wallet");
+  await fireEvent.press(screen.getByRole("tab", { name: "Assets" }));
+  await tap("Stocks");
+  await tap("Watchlist");
+  expect(screen.getByText("SYNT")).toBeVisible();
+  await tap("SYNT");
+  await tap("Record entry");
+  await tap("Sell");
+  await fill("Lots", "2");
+  await fill("Price per share · IDR", "1300");
+  await tap("Review impact");
+  expect(screen.getByText(/Not enough shares/)).toBeVisible();
+  await press("Close");
+  await press("Lock balances");
+  expect(
+    screen.queryByText(/SYNT|Demo broker|Synthetic/, { includeHiddenElements: true }),
+  ).toBeNull();
+  expect(() =>
+    device.stock({
+      kind: "stock",
+      id: "bad",
+      ticker: "LOCK",
+      currency: "IDR",
+      exchange: "IDX",
+      date: "2027-01-31",
+      amount: 0,
+      action: "journal",
+      note: "hidden",
+    }),
+  ).toThrow("Locked");
+}, 30000);
+
+it("uses dollars for US broker setup, fractional buys, dated quotes and separate FX valuation", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  const fill = async (label: string, value: string) =>
+    fireEvent.changeText(screen.getByLabelText(label), value);
+  await tap("Stocks");
+  await tap("US · USD");
+  await tap("Add broker account");
+  await fill("Name", "Example US");
+  await fill("Opening balance · USD", "100.50");
+  await fireEvent.press(screen.getByRole("button", { name: "Add account" }));
+  expect(screen.getByText("$100.50")).toBeVisible();
+  await tap("Record entry");
+  await fill("Ticker", "xyz");
+  await fill("Shares", "0,5");
+  await fill("Price per share · USD", "20.00");
+  await fill("Exchange rate · IDR per USD", "15000");
+  await tap("Review impact");
+  expect(screen.getByText("$90.50")).toBeVisible();
+  await tap("Save entry");
+  await tap("Manual price");
+  await fill("Price per share · USD", "24");
+  await fill("Exchange rate · IDR per USD", "16000");
+  await tap("Review impact");
+  await tap("Save entry");
+  expect(screen.getByText("$12.00")).toBeVisible();
+  expect(screen.getByText("Rp10.000")).toBeVisible();
+  expect(device.summary().wallet.netWorth).toBe(26000000);
+}, 30000);
+
+it("tracks a specific gold bar from Quick Add to Wallet and hides all detail on lock", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  const fill = async (label: string, v: string) =>
+    fireEvent.changeText(screen.getByLabelText(label), v);
+  await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
+  await tap("Investment");
+  await tap("Gold · IDR");
+  await fill("Weight per bar (g)", "0.5");
+  await fill("Purchase price per bar · IDR", "990000");
+  await fill("Fees · IDR", "10000");
+  await tap("Review impact");
+  await tap("Save gold entry");
+  expect(screen.getByText("Antam 0.5 g")).toBeVisible();
+  expect(screen.getByText("Buyback price missing")).toBeVisible();
+  expect(screen.getByText(/Storage location and certificates/)).toBeVisible();
+  const id = device.summary().wallet.gold.held[0].buy.id;
+  await press("Close");
+  await press("Wallet");
+  expect(screen.getByText(/Partial value/)).toBeVisible();
+  await fireEvent.press(screen.getByRole("tab", { name: "Assets" }));
+  await tap("Physical gold");
+  await tap("Inventory");
+  await tap("Antam 0.5 g");
+  await tap("Record buyback price");
+  await tap("Per gram");
+  await fill("Per gram · IDR", "1900000");
+  await tap("Review impact");
+  expect(screen.getByText("Rp950.000")).toBeVisible();
+  await tap("Save gold entry");
+  expect(device.summary().netWorth).toBe(25950000);
+  await tap("Weight goal");
+  await fill("Target in grams", "2,5");
+  await tap("Review impact");
+  await tap("Save gold entry");
+  expect(screen.getByText("20%")).toBeVisible();
+  await tap("Inventory");
+  await tap("Antam 0.5 g");
+  await tap("Sell this bar");
+  await fill("Actual sale price · IDR", "1200000");
+  await fill("Fees · IDR", "5000");
+  await tap("Review impact");
+  expect(screen.getByText("Rp195.000")).toBeVisible();
+  await tap("Save gold entry");
+  expect(screen.queryByText("Sell this bar")).toBeNull();
+  expect(device.summary().wallet.gold.realized).toBe(195000);
+  await press("Close");
+  await press("Lock balances");
+  expect(
+    screen.queryByText(/Antam|Storage location|certificates|Physical gold/, {
+      includeHiddenElements: true,
+    }),
+  ).toBeNull();
+  expect(screen.queryByText(new RegExp(id), { includeHiddenElements: true })).toBeNull();
+  expect(() =>
+    device.gold({
+      id: "denied",
+      date: "2027-01-31",
+      kind: "gold",
+      action: "goal",
+      targetMg: 2000,
+      currency: "IDR",
+      amount: 0,
+    }),
+  ).toThrow("Locked");
+}, 30000);
+
+it("reviews simulated FX, applies a manual rate and hides the price panel when locked", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  await tap("Market prices");
+  await tap("USD/IDR");
+  const price = await screen.findByText(/Review demo price/);
+  await fireEvent.press(price);
+  expect(screen.getByText(/Price time/)).toBeVisible();
+  expect(screen.getByText(/Fetched/)).toBeVisible();
+  await tap("Use demo price");
+  await tap("Manual exchange rate");
+  await fireEvent.changeText(screen.getByLabelText("Exchange rate · IDR per USD"), "16000.50");
+  await tap("Save exchange rate");
+  expect(screen.getByText("Manual price retained")).toBeVisible();
+  expect(screen.queryByText(/Review demo price/)).toBeNull();
+  await press("Close");
+  await press("Lock balances");
+  expect(
+    screen.queryByText(/Market prices|16,000.5|USD\/IDR/, { includeHiddenElements: true }),
+  ).toBeNull();
+}, 30000);

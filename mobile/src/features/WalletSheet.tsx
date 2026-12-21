@@ -14,20 +14,12 @@ import {
 import { useAccess } from "../ui/access";
 import { type WalletPanel } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
+import { decimal } from "../data/decimal";
 import { color, ui } from "../ui/theme";
 import { locale } from "../ui/copy";
 import { Button } from "../ui/components";
 import { Icon } from "../ui/Art";
-import {
-  Action,
-  Choice,
-  Field,
-  goalName,
-  Line,
-  styles,
-  useWallet,
-  type Totals,
-} from "./WalletParts";
+import { Action, Choice, Field, Line, styles, useWallet, type Totals } from "./WalletParts";
 import type { WalletCommand } from "../data/ledger";
 import { ActivityRow } from "./Activity";
 
@@ -66,6 +58,7 @@ export function WalletSheet(props: Props) {
     show,
     money,
     source,
+    goalLabel,
     accounts,
     name,
   } = useWallet(totals, currency);
@@ -100,7 +93,7 @@ export function WalletSheet(props: Props) {
         {Array.from(s.goals, ([key, total]) =>
           total > 0 ? (
             <View key={key} style={local.box}>
-              <Line label={goalName(key, t)} value={money(total)} />
+              <Line label={goalLabel(key)} value={money(total)} />
               {s.allocations.map(({ fund, amount }, i) =>
                 fund.goal === key ? (
                   <Line
@@ -134,19 +127,6 @@ export function WalletSheet(props: Props) {
       </Sheet>
     );
   }
-  if (wallet === "liability") {
-    const debt = s.debts.get(id!)!;
-    const fund = s.allocations.filter((p) => p.fund.bucket === "reserve" && p.fund.goal === id);
-    return (
-      <Sheet title={goalName(id!, t)}>
-        <Line label={t.debt} value={money(debt.remaining)} hint={debt.dueDate} />
-        {fund.map(({ fund, amount }, i) => (
-          <Line key={i} label={t.reserve} hint={name(fund.account)} value={money(amount)} />
-        ))}
-        <Action title={t.goals} run={() => show({ wallet: "goals", currency })} />
-      </Sheet>
-    );
-  }
   const account = accounts.find((a) => a.id === id)!;
   const archive = account.archived ? t.restoreAccount : t.archive;
   if (wallet === "archive") return <Archive {...props} />;
@@ -158,7 +138,9 @@ export function WalletSheet(props: Props) {
     .reverse()
     .sort((a, b) => b.date.localeCompare(a.date));
   const rows = totals.activity.rows.filter(
-    (r) => r.event.account === id || (r.event.kind === "transfer" && r.event.destination === id),
+    (r) =>
+      ("account" in r.event && r.event.account === id) ||
+      (r.event.kind === "transfer" && r.event.destination === id),
   );
   return (
     <Sheet title={account.name}>
@@ -176,7 +158,7 @@ export function WalletSheet(props: Props) {
         fund.account === id ? (
           <Line
             key={i}
-            label={goalName(fund.goal, t)}
+            label={goalLabel(fund.goal)}
             hint={t[fund.bucket]}
             value={money(amount)}
             onPress={() => show({ wallet: "allocate", id: String(i), currency })}
@@ -219,16 +201,20 @@ function AccountForm(props: Props) {
   const { panel } = props;
   const { t, book, day, accounts, id, show, money, summary: s, submit, error } = useForm(props);
   const [name, setName] = useState("");
-  const [type, setType] = useState<AccountType>("bank");
+  const [type, setType] = useState<AccountType>(panel.broker ? "rdn" : "bank");
   const [date, setDate] = useState(day);
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
   const [sign, setSign] = useState("increaseBy");
   const account = accounts.find((a) => a.id === panel.id);
   const currency = panel.currency;
-  const delta = Number(amount) * (sign === "increaseBy" ? 1 : -1);
+  const brokerUsd = panel.broker && currency === "USD";
+  let delta = 0;
   let expected: number | undefined, preview: typeof s | undefined;
   try {
+    delta =
+      (brokerUsd && amount ? decimal(amount, 2) : Number(amount)) *
+      (sign === "increaseBy" ? 1 : -1);
     if (date <= day) {
       const dated = summarize(book, date, currency);
       const opened =
@@ -265,7 +251,13 @@ function AccountForm(props: Props) {
   return (
     <Sheet
       title={account ? t.adjust : t.newAccount}
-      onBack={account ? () => show({ ...panel, wallet: "account" }) : undefined}
+      onBack={
+        account
+          ? () => show({ ...panel, wallet: "account" })
+          : panel.broker
+            ? () => show({ stock: "overview", currency })
+            : undefined
+      }
     >
       {account ? (
         <>
@@ -282,24 +274,29 @@ function AccountForm(props: Props) {
       ) : (
         <>
           <Field label={t.name} value={name} set={setName} />
-          <Choice
-            label={t.accountType}
-            options={accountTypes.map((k) => [k, t[k]])}
-            value={type}
-            select={(k) => setType(k as AccountType)}
-          />
+          {panel.broker ? (
+            <Text style={ui.label}>{t.broker}</Text>
+          ) : (
+            <Choice
+              label={t.accountType}
+              options={accountTypes.map((k) => [k, t[k]])}
+              value={type}
+              select={(k) => setType(k as AccountType)}
+            />
+          )}
           {asset && <Text style={ui.body}>{t.assetNote}</Text>}
           {type === "rdn" && <Text style={ui.body}>{t.rdnNote}</Text>}
         </>
       )}
       <Field label={t.dateHint} value={date} set={setDate} />
       <Field
-        numeric
+        numeric={!brokerUsd}
+        decimal={brokerUsd}
         label={(account ? t.difference : t.opening) + " · " + currency}
         value={amount}
         set={setAmount}
       />
-      <Text style={ui.body}>{t.minorHint}</Text>
+      <Text style={ui.body}>{brokerUsd ? t.usdInput : t.minorHint}</Text>
       {account && <Field label={t.reason} value={reason} set={setReason} />}
       {expected === undefined && <Text style={styles.warn}>{t.checkWallet}</Text>}
       {expected !== undefined && preview && (
@@ -312,7 +309,11 @@ function AccountForm(props: Props) {
           )}
           <Text style={ui.heading}>{t.impact}</Text>
           {!asset && <Line label={t.cash} value={money(preview.cash)} />}
-          <Line label={t.netWorth} value={money(preview.netWorth)} />
+          <Line
+            label={t.netWorth}
+            hint={preview.partialValuation ? t.partialGold : undefined}
+            value={money(preview.netWorth)}
+          />
           {!asset && (
             <Line
               label={t.available}
@@ -356,12 +357,24 @@ function AccountForm(props: Props) {
 function AllocationForm(props: Props) {
   const { panel } = props;
   const { currency } = panel;
-  const { id, day, t, show, money, source, summary: s, accounts, submit, error } = useForm(props);
+  const {
+    id,
+    day,
+    t,
+    show,
+    money,
+    source,
+    summary: s,
+    accounts,
+    submit,
+    error,
+    goalLabel,
+  } = useForm(props);
   const positions = s.allocations;
   const specific = positions.findIndex((p) => p.fund.account === panel.id);
   const [index, setIndex] = useState(specific >= 0 ? String(specific) : (panel.id ?? "0"));
   const [mode, setMode] = useState(panel.id ? "moveSource" : "addFund");
-  const [target, setTarget] = useState("new");
+  const [target, setTarget] = useState(panel.reserveFor ?? "new");
   const [name, setName] = useState("");
   const [bucket, setBucket] = useState("protected");
   const [account, setAccount] = useState("");
@@ -373,8 +386,7 @@ function AllocationForm(props: Props) {
   const fromFund = mode === "addFund" ? undefined : positions[Number(index)]?.fund;
   const choices = new Map<string, Fund["bucket"]>();
   for (const { fund } of positions) choices.set(fund.goal, fund.bucket);
-  for (const [key, debt] of s.debts)
-    if (!debt.schedule.length && debt.remaining) choices.set(key, "reserve");
+  for (const [key, debt] of s.debts) if (debt.manual && debt.remaining) choices.set(key, "reserve");
   const goal = target === "new" ? "custom." + name.trim() : target;
   const toFund: Fund | undefined =
     mode === "release"
@@ -421,7 +433,7 @@ function AllocationForm(props: Props) {
             label={t.goal}
             options={[
               ["new", t.newGoal],
-              ...Array.from(choices.keys(), (k) => [k, goalName(k, t)] as const),
+              ...Array.from(choices.keys(), (k) => [k, goalLabel(k)] as const),
             ]}
             value={target}
             select={setTarget}
