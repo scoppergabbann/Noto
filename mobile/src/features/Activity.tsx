@@ -5,11 +5,20 @@ import { Icon, Sunrise } from "../ui/Art";
 import { useDemo } from "../ui/session";
 import { useAccess } from "../ui/access";
 import { formatMoney, locale, type Currency } from "../ui/copy";
-import { activityMonth, categories, type Row, type Transaction } from "../data/activity";
+import { activityMonth, categories, type Row } from "../data/activity";
 import { color, ui, space, radius } from "../ui/theme";
 
 import { budgetCategories, parentCategory } from "../../../shared/finance";
-const kinds = ["income", "expense", "transfer", "refund", "reimbursement"] as const;
+type Transaction = Row["event"];
+const kinds = [
+  "income",
+  "expense",
+  "transfer",
+  "refund",
+  "reimbursement",
+  "purchase",
+  "payment",
+] as const;
 const labels = [...budgetCategories, ...categories.income];
 export function categoryOf(e: Transaction) {
   const category =
@@ -23,6 +32,7 @@ export function categoryOf(e: Transaction) {
   return labels.find((c) => c === category);
 }
 export function symbol(e: Transaction) {
+  if (e.kind === "purchase") return "payment";
   const category = categoryOf(e);
   return (
     (category && parentCategory(category)) ??
@@ -31,6 +41,8 @@ export function symbol(e: Transaction) {
   );
 }
 export function sign(e: Transaction) {
+  if (e.kind === "payment") return "−";
+  if (e.kind === "purchase") return "";
   return e.kind === "transfer" ? "" : e.kind === "expense" ? "−" : "+";
 }
 export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolean }) {
@@ -45,26 +57,42 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
           timeZone: "UTC",
         }).format(new Date(e.date))
       : e.time,
-    e.merchant ? t[categoryOf(e) ?? e.kind] : null,
+    e.kind === "purchase" ? t.purchase : e.merchant ? t[categoryOf(e) ?? e.kind] : null,
     account,
     destination,
   ]
     .filter(Boolean)
     .join(" · ");
-  const amount = sign(e) + formatMoney(e.amount, e.currency, language);
-  const stack = width / fontScale < 325 || amount.length > 15;
+  const amount =
+    sign(e) +
+    formatMoney(
+      e.kind === "payment" ? e.amount + (e.fee ?? 0) + (e.interest ?? 0) : e.amount,
+      e.currency,
+      language,
+    );
+  const stack = width / fontScale < 270 || amount.length > 17;
   return (
     <Button
       testID={recent ? "recent-row" : "activity-row"}
       style={styles.entry}
-      onPress={() => show({ action: "receipt", id: e.id, version: row.version })}
+      onPress={() =>
+        e.kind === "payment" || e.kind === "purchase"
+          ? show({
+              credit: "detail",
+              currency: e.currency,
+              id: e.kind === "payment" ? e.reference : e.id,
+            })
+          : show({ action: "receipt", id: e.id, version: row.version })
+      }
     >
-      <View style={styles.icon}>
+      <View style={[styles.icon, recent && styles.smallIcon]}>
         <Icon name={symbol(e)} size={20} tint={color.coffee} />
       </View>
       <View style={[ui.row, ui.grow, stack && styles.column]}>
         <View style={stack ? styles.shrink : ui.grow}>
-          <Text style={ui.label}>{e.merchant || t[categoryOf(e) ?? e.kind]}</Text>
+          <Text style={ui.label}>
+            {e.kind === "payment" ? t.debtPayment : e.merchant || t[categoryOf(e) ?? e.kind]}
+          </Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
         </View>
         <Text
@@ -188,17 +216,23 @@ function Journal({
   function include(row: Row) {
     const e = row.event;
     if (kind && kind !== e.kind) return false;
-    if (account && e.account !== account && !(e.kind === "transfer" && e.destination === account))
+    if (
+      account &&
+      (!("account" in e) || e.account !== account) &&
+      !(e.kind === "transfer" && e.destination === account)
+    )
       return false;
     const fields = [
       e.date,
       e.note,
       e.tags,
       e.merchant,
+      e.kind === "payment" ? t.debtPayment : null,
       t[e.kind],
       row.account,
       row.destination,
       e.amount,
+      e.kind === "payment" ? e.amount + (e.interest ?? 0) + (e.fee ?? 0) : null,
       t[categoryOf(e) ?? e.kind],
     ];
     if (e.kind === "expense")
@@ -324,7 +358,12 @@ function Journal({
           <View style={styles.wrap}>
             <Choice text={t.every} active={!kind} onPress={() => setKind(undefined)} />
             {kinds.map((k) => (
-              <Choice key={k} text={t[k]} active={kind === k} onPress={() => setKind(k)} />
+              <Choice
+                key={k}
+                text={k === "payment" ? t.debtPayment : t[k]}
+                active={kind === k}
+                onPress={() => setKind(k)}
+              />
             ))}
           </View>
           <Text style={ui.label}>{t.account}</Text>
@@ -406,7 +445,8 @@ function Choice({ text, active, onPress }: { text: string; active: boolean; onPr
   );
 }
 const styles = StyleSheet.create({
-  entry: { ...ui.row, gap: 10, justifyContent: "flex-start", paddingVertical: 4 },
+  entry: { ...ui.row, gap: 8, justifyContent: "flex-start", paddingVertical: 4 },
+  smallIcon: { width: 34, height: 34, borderRadius: 17 },
   icon: { ...ui.center, width: 40, height: 40, borderRadius: 20, backgroundColor: color.sand },
   subtitle: { ...ui.body, fontSize: 12, marginTop: 2 },
   value: { ...ui.amount, fontSize: 14, flexShrink: 1 },

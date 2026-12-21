@@ -21,8 +21,10 @@ export function useWallet(totals: Totals, currency: Currency) {
   const name = (id: string | null) =>
     id === null ? t.global : (accounts.find((a) => a.id === id)?.name ?? "—");
   const money = (n: number) => formatMoney(n, currency, language);
-  const source = (f: Fund) => goalName(f.goal, t) + " · " + name(f.account);
-  return { book, summary, accounts, day, language, t, show, name, money, source };
+  const goalLabel = (id: string) =>
+    book.events.find((e) => e.id === id && e.kind === "purchase")?.merchant ?? goalName(id, t);
+  const source = (f: Fund) => goalLabel(f.goal) + " · " + name(f.account);
+  return { book, summary, accounts, day, language, t, show, name, money, source, goalLabel };
 }
 
 export function Line({
@@ -40,8 +42,7 @@ export function Line({
   onPress?: () => void;
   warn?: boolean;
 }) {
-  const { width, fontScale } = useWindowDimensions();
-  const stack = width / fontScale < 335 || (value?.length ?? 0) > 16;
+  const { fontScale } = useWindowDimensions();
   const content = (
     <>
       {icon && (
@@ -49,16 +50,12 @@ export function Line({
           <Icon name={icon} size={20} tint={color.action} />
         </View>
       )}
-      <View style={[ui.grow, stack ? styles.stack : ui.row]}>
-        <View style={!stack && ui.grow}>
+      <View style={[ui.grow, styles.details]}>
+        <View style={{ flexBasis: Math.min(154, 86 * fontScale), maxWidth: "100%", flexGrow: 1 }}>
           <Text style={ui.label}>{label}</Text>
-          {!!hint && <Text style={ui.body}>{hint}</Text>}
+          {!!hint && <Text style={[ui.body, { fontSize: 12 }]}>{hint}</Text>}
         </View>
-        {!!value && (
-          <Text style={[ui.amount, { fontSize: 15, flexShrink: 1 }, warn && styles.warn]}>
-            {value}
-          </Text>
-        )}
+        {!!value && <Text style={[ui.amount, styles.value, warn && styles.warn]}>{value}</Text>}
       </View>
       {onPress && <Icon name="next" size={16} tint={color.muted} />}
     </>
@@ -123,11 +120,13 @@ export function Field({
   value,
   set,
   numeric = false,
+  maxLength,
 }: {
   label: string;
   value: string;
   set: (s: string) => void;
   numeric?: boolean;
+  maxLength?: number;
 }) {
   return (
     <View style={styles.stack}>
@@ -137,7 +136,7 @@ export function Field({
         value={value}
         onChangeText={(v) => set(numeric ? v.replace(/\D/g, "") : v)}
         style={styles.input}
-        maxLength={numeric ? 15 : 60}
+        maxLength={maxLength ?? (numeric ? 15 : 60)}
         keyboardType={numeric ? "number-pad" : "default"}
         autoComplete="off"
         autoCorrect={false}
@@ -146,9 +145,11 @@ export function Field({
   );
 }
 export const styles = StyleSheet.create({
-  line: { ...ui.row, minHeight: 48, paddingVertical: 6 },
+  line: { ...ui.row, minHeight: 48, paddingVertical: 5 },
+  details: { ...ui.row, flexWrap: "wrap", rowGap: 3 },
+  value: { fontSize: 14, maxWidth: "100%", marginLeft: "auto", textAlign: "right" },
   stack: { gap: 5 },
-  icon: { ...ui.center, width: 36, height: 36, borderRadius: 18, backgroundColor: color.sand },
+  icon: { ...ui.center, width: 33, height: 33, borderRadius: 17, backgroundColor: color.sand },
   warn: { color: color.negative },
   light: { color: color.cream },
   primary: { backgroundColor: color.coffee, padding: 12 },

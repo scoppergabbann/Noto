@@ -6,6 +6,39 @@ import {
   type Entry,
 } from "../../shared/finance";
 import { demoBook } from "../src/data/demo";
+import { creditReport } from "../../shared/finance";
+
+it("projects printed installments once, including late and partial payments", () => {
+  const credit = { type: "card", last4: "0021", limit: 15000000, closing: 10, due: 25 } as const;
+  const book: Book = {
+    ...initial,
+    events: [
+      initial.events[0],
+      { ...loan, kind: "purchase", category: "other", credit },
+      pay("p1", "2027-02-12", 400000),
+      pay("p2", "2027-02-28", 600000),
+    ],
+  };
+  const view = (day: string) => creditReport(book, day, "IDR").items[0];
+  expect(view("2027-01-31")).toMatchObject({ statement: 0, unbilled: 12000000 });
+  expect(view("2027-02-26")).toMatchObject({
+    statement: 600000,
+    overdue: 600000,
+    unbilled: 11000000,
+  });
+  expect(view("2027-02-26")).toEqual(view("2027-02-26"));
+  expect(summarize(book, "2027-02-28", "IDR")).toMatchObject({
+    cash: 19000000,
+    debt: 11000000,
+    netWorth: 8000000,
+    monthlyExpense: 1000000,
+    actualSpending: 0,
+    cashOut: 1000000,
+    reserve: 0,
+    nextBill: { date: "2027-03-25", amount: 1000000 },
+  });
+  expect(creditReport(book, "2027-02-28", "IDR").months[1].amount).toBe(1000000);
+});
 
 const loan: Entry = {
   id: "phone",
@@ -16,6 +49,78 @@ const loan: Entry = {
   category: "electronics",
   plan: { first: "2027-02-01", count: 12 },
 };
+it("rolls the statement to month end and keeps multiple purchases inside one card limit", () => {
+  const credit = { type: "card", last4: "0931", limit: 1000000, closing: 31, due: 5 } as const;
+  const buy = {
+    kind: "purchase",
+    id: "a",
+    category: "other",
+    amount: 400000,
+    currency: "IDR",
+    date: "2028-02-21",
+    credit,
+  } as const;
+  const book: Book = {
+    ...initial,
+    events: [initial.events[0], buy, { ...buy, id: "b", amount: 600000 }],
+  };
+  expect(creditReport(book, "2028-02-28", "IDR").cards.get("0931")).toMatchObject({
+    balance: 1000000,
+    statement: 0,
+    unbilled: 1000000,
+  });
+  expect(creditReport(book, "2028-02-29", "IDR").cards.get("0931")).toMatchObject({
+    statement: 1000000,
+    unbilled: 0,
+  });
+  expect(summarize(book, "2028-02-29", "IDR")).toMatchObject({
+    nextBill: { date: "2028-03-05", amount: 1000000 },
+    reserve: 1000000,
+  });
+  for (const bad of [
+    { ...buy, id: "c" },
+    { ...buy, id: "c", credit: { ...credit, last4: "1234567890123456" } },
+  ])
+    expect(() =>
+      summarize({ ...book, events: [...book.events, bad] }, "2028-03-10", "IDR"),
+    ).toThrow();
+});
+it.each(["mortgage", "payLater", "vehicle", "otherLoan"] as const)(
+  "projects %s principal and separates fees from interest",
+  (type) => {
+    const purchase = {
+      ...loan,
+      kind: "purchase",
+      amount: 1000000,
+      category: "other",
+      plan: { first: "2027-01-31", count: 3 },
+      credit: { type },
+    } as const;
+    const payment = {
+      ...pay("p", "2027-02-01", 333333),
+      kind: "payment",
+      account: "bank",
+      reference: "phone",
+      fee: 500,
+      interest: 1000,
+    } as const;
+    const book = { ...initial, events: [initial.events[0], purchase, payment] };
+    const report = creditReport(book, "2027-02-28", "IDR");
+    expect(report.items[0].rows.map((r) => [r.due, r.left])).toEqual([
+      ["2027-01-31", 0],
+      ["2027-02-28", 333333],
+      ["2027-03-31", 333334],
+    ]);
+    expect(summarize(book, "2027-02-28", "IDR")).toMatchObject({
+      monthlyExpense: 334833,
+      cashOut: 334833,
+      debt: 666667,
+      actualSpending: 0,
+    });
+    expect(report.cards.size).toBe(0);
+  },
+);
+
 const initial: Book = {
   accounts: [{ id: "bank", name: "Bank", currency: "IDR" }],
   events: [

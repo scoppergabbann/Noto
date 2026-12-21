@@ -34,6 +34,12 @@ export type Fund = {
   account: string | null;
 };
 export type Plan = { first: string; count: number };
+export type Credit = {
+  manual?: boolean;
+} & (
+  | { type: "card"; last4: string; limit: number; closing: number; due: number }
+  | { type: "mortgage" | "vehicle" | "payLater" | "otherLoan" }
+);
 export type Split = { category: string; amount: number };
 
 type Operation =
@@ -46,12 +52,13 @@ type Operation =
   | { kind: "transfer"; account: string; destination: string; fee?: number; fromFund?: Fund }
   | { kind: "allocation"; fromFund?: Fund; toFund?: Fund }
   | { kind: "debt"; dueDate?: string }
-  | { kind: "purchase"; category: string; plan?: Plan }
+  | { kind: "purchase"; category: string; plan?: Plan; credit?: Credit }
   | {
       kind: "payment";
       account: string;
       reference: string;
       interest?: number;
+      releaseReserve?: boolean;
       fee?: number;
       fromFund?: Fund;
     };
@@ -67,6 +74,8 @@ export type Entry = {
   tags?: string;
   time?: string;
 } & Operation;
+
+export type CreditEntry = Extract<Entry, { kind: "payment" | "purchase" }>;
 
 export type Book = { accounts: Account[]; events: Entry[]; budgets: Budget[] };
 

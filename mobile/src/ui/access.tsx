@@ -3,6 +3,7 @@ import type { Input, LocalAccess, Profile } from "../data/access";
 import type { Target } from "../data/activity";
 
 export type Access = {
+  capture: Omit<ReturnType<typeof import("./capture").useCapture>, "reset">;
   profile: Profile;
   totals: ReturnType<LocalAccess["summary"]> | null;
   lock: () => void;
@@ -19,6 +20,7 @@ export type Access = {
   undo: (target: Target) => void;
   shortcut: LocalAccess["shortcut"];
   wallet: LocalAccess["wallet"];
+  credit: LocalAccess["credit"];
 };
 export const AccessContext = createContext<Access | null>(null);
 export function useAccess() {

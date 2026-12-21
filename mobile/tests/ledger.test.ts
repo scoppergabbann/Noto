@@ -35,6 +35,125 @@ afterEach(() => {
   file.close();
   rmSync(dir, { recursive: true, force: true });
 });
+it("persists one card obligation across retries, releases only linked reserves and rolls back invalid payments", () => {
+  const clock = device();
+  clock.setDay("2027-01-01");
+  const app = clock.load();
+  const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
+  app.enroll("guided", app.challenge(pin), pin, { name: "Bank", amount: 20000000 });
+  clock.setDay("2027-02-28");
+  const bank = app.accounts("IDR")[0].id;
+  const e = {
+    kind: "purchase",
+    id: "new-card",
+    merchant: "Phone",
+    amount: 12000000,
+    date: "2027-01-28",
+    currency: "IDR",
+    category: "other",
+    plan: { first: "2027-02-01", count: 12 },
+    credit: { type: "card", last4: "0199", closing: 10, due: 25, limit: 12000000, manual: true },
+  } as const;
+  app.credit(e);
+  app.credit(e);
+  expect(app.summary().wallet.debt).toBe(12000000);
+  app.wallet({
+    action: "allocate",
+    currency: "IDR",
+    date: "2027-02-01",
+    id: "a",
+    amount: 300000,
+    toFund: { goal: e.id, bucket: "reserve", account: bank },
+  });
+  app.wallet({
+    action: "allocate",
+    currency: "IDR",
+    date: "2027-02-01",
+    id: "b",
+    amount: 700000,
+    toFund: { goal: e.id, bucket: "reserve", account: null },
+  });
+  const p = {
+    kind: "payment",
+    id: "partial",
+    date: "2027-02-05",
+    currency: "IDR",
+    account: bank,
+    amount: 400000,
+    releaseReserve: true,
+    reference: e.id,
+  } as const;
+  app.credit(p);
+  app.credit(p);
+  expect(app.summary().wallet).toMatchObject({ cash: 19600000, debt: 11600000, reserve: 600000 });
+  expect(() => app.credit({ ...p, amount: 700000 })).toThrow();
+  expect(() => app.credit({ ...p, id: "over", amount: 12000000 })).toThrow();
+  const rest = { ...p, id: "rest", amount: 600000, date: "2027-02-08" };
+  app.credit(rest);
+  expect(app.summary().wallet).toMatchObject({
+    cash: 19000000,
+    debt: 11000000,
+    reserve: 0,
+    netWorth: 8000000,
+  });
+  expect(app.summary().activity.rows).toHaveLength(3);
+  app.lock();
+  expect(() => app.credit({ ...p, id: "x" })).toThrow();
+  expect(app.unlock(pin)).toBe(true);
+  expect(app.summary().debt).toBe(11000000);
+});
+
+it("reverses a settlement once, keeps the statement intact and prevents orphan payments", () => {
+  ledger.createAccount(account);
+  const date = "2027-01-12";
+  ledger.post({
+    kind: "opening",
+    id: "initial",
+    account: "bank",
+    currency: "IDR",
+    amount: 1000000,
+    date,
+  });
+  const purchase = {
+    kind: "purchase",
+    id: "bag",
+    category: "other",
+    amount: 500000,
+    currency: "IDR",
+    date,
+    merchant: "Bag",
+    credit: { type: "card", last4: "1234", limit: 1000000, closing: 10, due: 28 },
+  } as const;
+  ledger.credit(purchase, date);
+  const pay = {
+    kind: "payment",
+    id: "pay",
+    date,
+    reference: "bag",
+    account: "bank",
+    currency: "IDR",
+    amount: 500000,
+    releaseReserve: true,
+  } as const;
+  ledger.credit(pay, date);
+  expect(() => ledger.reverse("bag", 1)).toThrow();
+  expect(summarize(ledger.read(), date, "IDR")).toMatchObject({
+    debt: 0,
+    reserve: 0,
+    cash: 500000,
+    available: 500000,
+  });
+  ledger.reverse("pay", 1);
+  ledger.reverse("pay", 1);
+  ledger.credit(pay, date);
+  expect(summarize(ledger.read(), date, "IDR")).toMatchObject({
+    debt: 500000,
+    reserve: 500000,
+    cash: 1000000,
+    available: 500000,
+  });
+});
+
 const account = { id: "bank", name: "Bank", currency: "IDR" } as const;
 function device() {
   const values = new Map<string, string>();
@@ -56,6 +175,9 @@ function device() {
   return {
     load,
     values,
+    setDay: (day: string) => {
+      now = Date.parse(day + "T00:00:00Z");
+    },
     advance: () => {
       now += 61_000;
     },

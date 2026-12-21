@@ -1,15 +1,15 @@
 # Noto Demo untuk Android
 
-Phase 07 menyediakan Beranda, Aktivitas, Dompet, alokasi dan anggaran untuk profil uji lokal pada mode development. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
+Phase 08 menambahkan kartu kredit, cicilan, cadangan dan pembayaran. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
 
-Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer dan alokasi juga tersedia. Investasi dan pembayaran kartu belum bisa disimpan. Tekan avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen. Saldo Beranda hanya menjumlahkan rekening IDR.
+Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi dan pembayaran utang tersedia. Investasi belum bisa disimpan. Ketuk avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen. Saldo Beranda hanya menjumlahkan rekening IDR.
 
 ## Membuka layar di HP
 
-Gunakan PowerShell di Windows. Instalasi di checkout ini sudah selesai. Untuk checkout baru, jalankan `npm.cmd ci` sekali dari folder `mobile` sebelum memulai Metro.
+Gunakan PowerShell di Windows dari dalam repository Noto. Perintah di bawah mencari folder proyek melalui Git agar bisa dipakai di komputer lain. Untuk clone baru, jalankan `npm.cmd ci` sekali dari folder `mobile` sebelum memulai Metro.
 
 ```powershell
-Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto\mobile'
+Set-Location -LiteralPath (Join-Path (git rev-parse --show-toplevel) 'mobile')
 npm.cmd start -- --go --clear
 ```
 
@@ -17,11 +17,25 @@ Hubungkan HP Android dan komputer ke Wi-Fi yang sama. Buka Expo Go yang mendukun
 
 Jika ikon roda gigi Expo Go menutupi avatar N, ketuk roda gigi, matikan **Tools button** di menu pengembang, lalu tutup menu. Ketuk N untuk membuka profil. Menu pengembang tetap bisa dibuka dengan menggoyangkan HP. [Panduan Expo](https://docs.expo.dev/tutorial/create-your-first-app/)
 
+## Screenshot untuk melaporkan bug
+
+1. Buka profil uji dengan PIN, ketuk avatar **N** di Beranda, lalu aktifkan **Izinkan screenshot** atau **Allow screenshots**. Tunggu status **Aktif** atau **On**. Tutup panel dan ulangi langkah yang memicu bug.
+2. Ambil screenshot dengan kontrol Android. Selama izin aktif, perekaman layar juga dapat menangkap saldo dan riwayat. Periksa gambar sebelum membagikannya. Hindari PIN dan informasi pribadi.
+3. Matikan sakelar di Profil. Coba lagi untuk memeriksa bahwa screenshot diblokir. Ulangi setelah mengunci Noto dan setelah berganti aplikasi. Izin tidak disimpan. Kebijakan perangkat kantor bisa tetap melarang screenshot.
+
+## Mencoba kartu dan cicilan di Phase 08
+
+- **Dompet → Utang → Tambah pembelian atau cicilan**. Pada Explore Demo, coba kartu fiktif dengan empat digit terakhir 0578, limit Rp15 juta, tanggal cetak 10 dan jatuh tempo 25. Pilih Cicilan, isi nama dan Rp12 juta. Gunakan 12 bulan mulai 2027-02-01. Tinjau dampak, lalu konfirmasi. Saldo awal kartu demo Rp2 juta tetap tercatat terpisah. Pembelian baru menambah utang Rp12 juta satu kali tanpa mengubah kas. Ketuk kartu untuk memeriksa sisa limit Rp3 juta.
+- Ketuk **Proyeksi 12 bulan** dan pilih Februari. Rincian memisahkan setiap kewajiban, termasuk tagihan lama. Explore Demo menggunakan tanggal tetap 2027-01-31. Gunakan profil uji Guided Setup jika memerlukan tanggal berjalan.
+- **Tahan + → Bayar kartu**. Pilih kewajiban, rekening, pokok dan tanggal. Masukkan biaya atau bunga hanya jika dibayar. Tinjau kas, cadangan dan utang sebelum mengonfirmasi. Cek kembali Aktivitas dan riwayat pembayaran di Dompet. Untuk pelunasan awal, pilih Lunasi sisa pokok.
+- Coba KPR, kendaraan, PayLater atau utang lain dengan jadwal bulanan. Pada mode Manual, buka detail pembelian dan pilih Alokasikan dana. Nominal yang dicadangkan tetap bagian dari kas. Pembayaran melepaskan cadangan pembelian yang dipilih.
+- Nomor kartu lengkap dan CVV tidak diperlukan. Untuk demo, empat digit terakhir harus unik per mata uang. Data kartu baru tercatat bersama pembelian pertamanya. Cicilan memakai pembagian pokok merata dengan sisa di akhir. Proyeksi hanya mencakup pokok yang belum dibayar.
+
 ## Mencoba Dompet di Phase 07
 
 Gunakan **Explore Demo** dan PIN uji. Contoh angka di bawah memakai profil demo baru pada Januari 2027. Bila data sudah berubah, periksa selisih terhadap saldo saat ini. Pertahankan profil yang sudah ada.
 
-1. Buka **Dompet → Ringkasan**. Pada profil baru, aset Rp28 juta, utang Rp2 juta dan kekayaan bersih Rp26 juta. Tren menampilkan hingga tujuh hari riwayat lokal. Ketuk IDR untuk melihat USD secara terpisah dan ketuk lagi untuk kembali ke IDR. Pilihan ini juga berlaku untuk input baru.
+1. Buka **Dompet → Ringkasan**. Pada profil baru, aset Rp28 juta, utang Rp2 juta dan kekayaan bersih Rp26 juta. Pilih **7H**, **30H** atau **6B** untuk melihat tren harian atau bulanan. Grafik hanya memakai riwayat yang tersedia. Jika data contoh baru mencakup Januari 2027, tampilan enam bulan belum bisa menunjukkan perubahan antarbulan. Ketuk IDR untuk melihat USD secara terpisah dan ketuk lagi untuk kembali ke IDR. Pilihan ini juga berlaku untuk input baru.
 2. Di **Aset → Tujuan dan alokasi**, cek Rp8 juta tersedia dan Rp3 juta bebas. Ketuk Bank A di Dana darurat, pilih **Ganti sumber**, Bank B lalu isi 1000000. Saldo kedua bank tetap. Sumber darurat berubah dari 4 dan 6 juta menjadi 3 dan 7 juta. Untuk mengubah tujuan, pilih **Pindah tujuan**. Untuk mengembalikan bagian ke saldo bebas, pilih **Bebaskan dana**.
 3. Coba **Transfer → Detail lainnya** dari Bank A ke Bank B senilai Rp1 juta tanpa biaya. Pilih Dana darurat untuk ikut memindahkan alokasi. Saldo bank menjadi 14 dan 11 juta. Dana darurat tetap Rp10 juta. Buka Aktivitas dan periksa transfer. Tahan **+ → Alokasi** untuk menambah tujuan baru atau mendanai tujuan yang sudah ada dari beberapa rekening atau sumber global.
 4. Ketuk **Anggaran bulanan** di Beranda atau Dompet. Pilih **Atur anggaran → Makan → Makan di luar**, isi 50000 lalu simpan. Catat pengeluaran Rp2.000 pada subkategori itu melalui **Detail lainnya**, pilih Kebutuhan harian sebagai sumber alokasi. Progres subkategori menjadi 4%. Beranda menghitung pengeluaran itu sekali. Coba bulan berikutnya untuk memeriksa bahwa batas tidak diteruskan. Isi batas 0 untuk menghapusnya.
@@ -80,7 +94,7 @@ Perintah Android menjalankan `expo run:android` dan dapat membuat `mobile/androi
 ## Pemeriksaan
 
 ```powershell
-Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto\mobile'
+Set-Location -LiteralPath (Join-Path (git rev-parse --show-toplevel) 'mobile')
 npm.cmd run typecheck
 npm.cmd run lint
 npm.cmd test
@@ -92,7 +106,7 @@ Jest memakai preset Android dan membaca rute sebenarnya di `app/`. Ekspor Metro 
 Untuk memeriksa web, jalankan perintah berikut dari root Git.
 
 ```powershell
-Set-Location -LiteralPath 'D:\02. TheMcDemort\Noto'
+Set-Location -LiteralPath (git rev-parse --show-toplevel)
 npm.cmd run typecheck -- --incremental false
 npm.cmd run lint
 npm.cmd test

@@ -7,6 +7,7 @@ import {
   check,
   key,
   type Currency,
+  type CreditEntry,
   type Fund,
   type Split,
 } from "../../../shared/finance";
@@ -199,6 +200,9 @@ export class LocalAccess {
   }
   wallet(command: WalletCommand) {
     this.authorized().wallet(command, this.today());
+  }
+  credit(event: CreditEntry) {
+    this.authorized().credit(event, this.today());
   }
   newId() {
     return this.uuid();

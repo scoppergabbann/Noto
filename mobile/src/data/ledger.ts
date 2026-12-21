@@ -10,11 +10,13 @@ import {
   type Book,
   type Budget,
   type Currency,
+  type CreditEntry,
   type Entry,
   type Fund,
 } from "../../../shared/finance";
 import { demoBook, demoActivity, demoOwner as demoPrefix } from "./demo";
 import { atomic, migrate, type Database } from "./schema";
+import { previewCredit } from "./credit";
 
 type State = "posted" | "reversed";
 type Revision = {
@@ -380,10 +382,20 @@ export class Ledger {
     canonical(event);
     return this.append(event.id, expectedVersion, "posted", event);
   }
+  credit(event: CreditEntry, today: string) {
+    canonical(event);
+    return this.append(event.id, 0, "posted", event, (book) => previewCredit(book, event, today));
+  }
   reverse(id: string, expectedVersion: number) {
     return this.append(id, expectedVersion, "reversed");
   }
-  private append(id: string, expected: number, state: State, event?: Entry) {
+  private append(
+    id: string,
+    expected: number,
+    state: State,
+    event?: Entry,
+    validate?: (book: Book) => void,
+  ) {
     const { db, owner } = this;
     const next = money(expected + 1);
     return atomic(db, () => {
@@ -408,6 +420,7 @@ export class Ledger {
         check(prior?.state === "posted", "No active entry");
         event = decode(db, owner, [prior])[0];
       }
+      if (validate) validate(readBook(db, owner));
       writeRevision(db, owner, event, next, state);
       validateBook(readBook(db, owner));
       return next;

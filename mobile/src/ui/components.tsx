@@ -66,6 +66,8 @@ export function Page({
   refreshing?: boolean;
 }) {
   const { t, show } = useDemo();
+  const { width, fontScale } = useWindowDimensions();
+  const wrapHeader = !!actions && width / fontScale < 245;
   return (
     <SafeAreaView edges={["left", "top", "right"]} style={styles.screen}>
       <ScrollView
@@ -77,8 +79,8 @@ export function Page({
           ) : undefined
         }
       >
-        <View style={ui.row}>
-          <View style={ui.grow}>
+        <View style={[ui.row, wrapHeader && styles.wrapHeader]}>
+          <View style={wrapHeader ? styles.headingRow : ui.grow}>
             {title ? (
               <Text accessibilityRole="header" style={ui.title}>
                 {title}
@@ -110,8 +112,8 @@ export function Page({
   );
 }
 
-export function Card({ children }: { children: ReactNode }) {
-  return <View style={styles.card}>{children}</View>;
+export function Card({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
+  return <View style={[styles.card, compact && styles.compact]}>{children}</View>;
 }
 
 type MoneyProps = {
@@ -149,12 +151,20 @@ export function ProtectedAmount({
     );
   }
   const text = formatMoney(minor, currency, language);
-  const size = Math.min(hero ? 26 : 16, (width - 70) / (fontScale * text.length * 0.62));
+  const room = Math.min(width, 620) - space.page * 4;
+  const size = Math.min(
+    hero ? 30 : 15,
+    (hero ? room * 0.78 : room) / (fontScale * text.length * 0.61),
+  );
   return (
     <Text
       style={[
         ui.amount,
-        { fontSize: Math.max(hero ? 16 / Math.max(1, fontScale) : 14, size) },
+        {
+          fontSize: Math.max(hero ? 18 : 14, size),
+          letterSpacing: hero ? -0.55 : 0,
+          maxWidth: "100%",
+        },
         light && { color: color.cream },
         { flexShrink: 1 },
       ]}
@@ -224,14 +234,16 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.66 },
   disabled: { backgroundColor: color.sand },
   screen: { flex: 1, backgroundColor: color.ivory },
+  wrapHeader: { flexWrap: "wrap", justifyContent: "flex-end", rowGap: 2 },
+  headingRow: { width: "100%" },
   page: {
     maxWidth: 620,
     width: "100%",
     alignSelf: "center",
     paddingHorizontal: space.page,
-    paddingTop: 6,
+    paddingTop: 4,
     paddingBottom: space.xl,
-    gap: space.md,
+    gap: 10,
   },
   brand: { fontSize: 29, fontFamily: font.heavy, color: color.ink, letterSpacing: -1.4 },
   logo: { flexDirection: "row", alignItems: "baseline", gap: 3 },
@@ -251,6 +263,7 @@ const styles = StyleSheet.create({
     gap: space.md,
     ...shadow,
   },
+  compact: { paddingVertical: 10, paddingHorizontal: 14, gap: 5, borderRadius: 15 },
   mask: { gap: 4, minHeight: 22 },
   largeMask: { gap: 7, minHeight: 40 },
   bullet: { width: 6, height: 6, borderRadius: 8, backgroundColor: color.muted },

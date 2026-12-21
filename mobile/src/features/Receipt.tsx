@@ -85,6 +85,7 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
       </Sheet>
     );
   const e = row.event;
+  if (e.kind === "purchase" || e.kind === "payment") return null;
   const money = (value: number) => formatMoney(value, e.currency, language);
   const linked = e.kind === "refund" || e.kind === "reimbursement";
   const original = linked ? data.rows.find((r) => r.id === e.reference) : undefined;
@@ -154,7 +155,7 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
         <QuickAdd
           kind={e.kind}
           source={e}
-          parent={original?.event}
+          parent={original?.event.kind === "expense" ? original.event : undefined}
           edit={action === "edit" ? { id, version } : undefined}
         />
       </Sheet>

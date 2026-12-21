@@ -48,7 +48,7 @@ export function TypeGrid() {
 }
 
 type Props = {
-  kind: Exclude<Kind, "allocation"> | "refund" | "reimbursement";
+  kind: Exclude<Kind, "allocation" | "payment"> | "refund" | "reimbursement";
   source?: Transaction;
   edit?: Target;
   parent?: Transaction;
@@ -56,7 +56,7 @@ type Props = {
 export function QuickAdd(props: Props) {
   const { kind } = props;
   const { t, show } = useDemo();
-  if (kind === "investment" || kind === "payment")
+  if (kind === "investment")
     return (
       <>
         <Button style={styles.picker} onPress={() => show("chooser")} accessibilityLabel={t.choose}>
@@ -93,9 +93,12 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
     (r) => r.event.kind === kind && r.event.currency === currency,
   )?.event;
   const [account, setAccount] = useState(
-    [source?.account, parent?.account, last?.account, options[0]?.id].find((id) =>
-      options.some((a) => a.id === id),
-    ),
+    [
+      source?.account,
+      parent?.account,
+      last && "account" in last ? last.account : undefined,
+      options[0]?.id,
+    ].find((id) => options.some((a) => a.id === id)),
   );
   const [fund, setFund] = useState<Fund | null>(
     source && "fromFund" in source ? (source.fromFund ?? null) : null,
@@ -153,6 +156,9 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
         : (choices[0] ?? "other"),
   );
   const main = parentCategory(category);
+  const goalLabel = (id: string) =>
+    data?.book.events.find((e) => e.id === id && e.kind === "purchase")?.merchant ??
+    goalName(id, t);
   const positions =
     data && (transfer || kind === "expense")
       ? (currency === "IDR"
@@ -438,7 +444,7 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
       )}
       {!details && fund && data && (
         <Text style={ui.body}>
-          {t.goal} · {goalName(fund.goal, t)}
+          {t.goal} · {goalLabel(fund.goal)}
         </Text>
       )}
       {suggested && !merchant && !edit && !split && (
@@ -524,14 +530,14 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
                   ({ fund: f, amount }, i) =>
                     [
                       String(i),
-                      goalName(f.goal, t) +
+                      goalLabel(f.goal) +
                         " · " +
                         (f.account ? options.find((a) => a.id === f.account)?.name : t.global) +
                         " · " +
                         money(amount),
                     ] as const,
                 ),
-                ...(fund && selected < 0 ? [["prior", goalName(fund.goal, t)] as const] : []),
+                ...(fund && selected < 0 ? [["prior", goalLabel(fund.goal)] as const] : []),
               ]}
               value={fund ? (selected < 0 ? "prior" : String(selected)) : ""}
               select={(v) => setFund(v === "prior" ? fund : v ? positions[Number(v)].fund : null)}

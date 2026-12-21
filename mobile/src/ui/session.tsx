@@ -27,21 +27,19 @@ export type TransactionPanel = {
   version: number;
 };
 export type WalletPanel = {
-  wallet:
-    | "open"
-    | "account"
-    | "archive"
-    | "adjust"
-    | "allocate"
-    | "budget"
-    | "liability"
-    | "goals"
-    | "budgets";
+  wallet: "open" | "account" | "archive" | "adjust" | "allocate" | "budget" | "goals" | "budgets";
   currency: Currency;
   id?: string;
   month?: string;
+  reserveFor?: string;
+};
+export type CreditPanel = {
+  credit: "detail" | "purchase" | "pay" | "card" | "forecast";
+  currency: Currency;
+  id?: string;
 };
 export type Panel =
+  | CreditPanel
   | WalletPanel
   | TransactionPanel
   | "profile"

@@ -153,4 +153,62 @@ npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase07-release
 
 Folder mobile dan shared belum dilacak Git. Untuk kembali ke Phase 06, gunakan salinan sumber dan data uji skema 3 yang sesuai di lingkungan terpisah bila tersedia. Pertahankan SQLite versi 4 serta SecureStore yang sekarang. Versi lama menolak skema 4.
 
-Phase 08 menunggu persetujuan pemilik.
+### Verifikasi Phase 07 pada clone baru di Windows
+
+Dengan dependensi terpasang hanya di `mobile/`, Jest gagal menemukan `@babel/runtime/helpers/interopRequireDefault` saat menjalankan `shared/finance/model.ts`. Pemetaan `@babel/runtime` di konfigurasi Jest dalam `mobile/package.json` mengarahkan helper Babel ke paket yang sudah terpasang di `mobile/node_modules`. Lockfile dan logika keuangan tetap sama.
+
+Dari `mobile/`, jalankan `npm.cmd test -- --runTestsByPath tests/ledger.test.ts --no-verbose` untuk memeriksa ledger (20/20 lulus). Seluruh tes dengan `npm.cmd test -- --no-cache --no-verbose` lulus (55/55 dalam 4 suite). Typecheck, lint mobile dan ekspor Android Hermes lulus. Ekspor development juga berhasil saat diagnosis. Pengujian web dan uji langsung di HP belum diulang pada clone ini.
+
+## Phase 08 · Kartu kredit, cicilan dan izin screenshot
+
+Pemilik menyetujui fase ini dan meminta sakelar untuk melaporkan bug. Pada build development, buka sesi dengan PIN lalu pilih **Profil → Izinkan screenshot**. Izin mulai nonaktif, tidak disimpan dan dicabut saat mengunci, berpindah profil, keluar atau masuk latar belakang. Selama aktif, layar dan nominal dapat direkam. Gunakan data sintetis. Lihat [batas akses](docs/PRIVACY.md).
+
+### Perubahan
+
+- `shared/finance/` mengelompokkan pembelian per kartu, menghitung tanggal cetak dan jatuh tempo, menandai tunggakan, serta memproyeksikan pokok 12 bulan. Jadwal dan tagihan merupakan hasil hitung dari jurnal yang sama. Cetak ulang tidak membuat utang baru.
+- `mobile/src/data/` memeriksa pratinjau dan penulisan SQLite dengan aturan yang sama. Detail kredit tersimpan dalam jurnal versi 4 yang sudah ada. Pembayaran menurunkan pokok, mencatat bunga dan biaya terpisah, serta melepas cadangan yang terhubung satu kali. Jangan memakai versi lama untuk menulis ke data yang sudah berisi kredit.
+- `mobile/src/features/` dan `mobile/src/ui/` menghubungkan Dompet, Quick Add, Aktivitas, riwayat rekening, detail kewajiban, alokasi manual dan kontrol screenshot. Panduan penggunaan ada di [README](README.md). Acuan desain berasal dari `visuals/cards.png`, `visuals/installments.png`, panduan lokal dan bacaan antislop-ui, antislop-layoutmobile, antislop-human serta antislop-copywriting pada revisi b55523b626725130996c0b8955fead742b43d0fc, tanpa pemasangan.
+- Skenario demo memakai satu kartu per kombinasi mata uang dan empat digit akhir. Cetak mencakup transaksi sampai hari cetak, jatuh tempo pertama setelah cetak. Hari yang tidak tersedia mengikuti akhir bulan. Pembayaran mengurangi pokok tertua dalam pembelian yang dipilih. Proyeksi mengecualikan bunga dan biaya yang belum diketahui. Mode manual menyediakan target cadangan sebesar sisa pokok. Cadangan otomatis memakai kas bebas sesuai urutan jurnal. Tidak ada akses ke layanan atau data keuangan asli.
+
+### Hasil verifikasi
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Mobile | Typecheck dan lint lulus. 67 tes lulus dalam 4 suite tanpa cache. Enam berkas shared lulus lint terpisah dengan peringatan deteksi versi React dari konfigurasi ESLint di luar folder mobile. |
+| Kredit | Pembelian Rp12 juta dengan kas awal Rp20 juta. Pembayaran Rp400 ribu dan Rp600 ribu menyisakan kas Rp19 juta dan utang Rp11 juta, kekayaan bersih Rp8 juta. Uji cadangan multisumber, pembayaran ganda, pembalikan, biaya, bunga, batas kartu, Februari kabisat serta pembulatan cicilan terakhir lulus. |
+| UI | Simulasi pembuatan pembelian dan pembayaran, tautan Aktivitas, proyeksi, status screenshot EN/ID, kegagalan API, kunci, perpindahan profil dan latar belakang lulus. API tangkapan layar dan penyimpanan aman disimulasikan. |
+| Android | Ekspor development dan Hermes lulus. Penanda database demo dan SQL hanya ditemukan di bundle development. Teks terjemahan tetap disertakan pada kedua bundle. Belum ada pemeriksaan langsung di HP, APK mandiri, TalkBack, ukuran teks besar di layar kredit atau pratinjau sistem. |
+| Web | Pemeriksaan sebelum dan sesudah di salinan terpisah dengan dependensi web. Typecheck dan 54 tes lulus, lint tetap 0 error dan 23 peringatan lama. Tidak ada perubahan kode web. |
+
+Perintah pengujian di PowerShell dari folder `mobile`
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --no-verbose --no-cache
+$env:EXPO_NO_TELEMETRY='1'
+$env:EXPO_NO_DOTENV='1'
+$env:EXPO_OFFLINE='1'
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase08-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase08-release
+```
+
+Untuk membandingkan dengan Phase 07, gunakan checkout terpisah pada 2b470d1 dan perangkat uji terpisah dengan basis data contoh baru. Pertahankan perubahan lokal, termasuk perbaikan Jest pada clone baru. Uji izin screenshot di perangkat fisik sebelum menyimpulkan perilaku Android. Phase 09 menunggu persetujuan pemilik.
+
+### Perbaikan sakelar screenshot
+
+Tes yang mengirim perubahan nilai langsung ke sakelar Android mereproduksi kegagalan. Permintaan izin tidak dipanggil, meskipun tes menekan baris menu lulus. `Panels.tsx` sekarang menerima nilai dari `Switch.onValueChange` dan memisahkan ketukan label. `ui/capture.ts` mempertahankan posisi sakelar saat operasi berlangsung. `ui/Sheet.tsx` menampilkan Profil pada jendela utama Android agar perubahan perlindungan layar berlaku langsung tanpa membuka ulang panel.
+
+Dari `mobile/`, `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd test -- --no-verbose` (69/69) dan `npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase08-switch` lulus. Tes mencakup dua arah, membuka kembali Profil, tombol Kembali dan respons izin terlambat setelah penguncian. API Android disimulasikan. Untuk pemeriksaan fisik, muat ulang Expo Go, buka PIN, geser sakelar di Profil, tutup lalu buka lagi Profil dan coba screenshot pada kedua posisi dalam sesi yang sama.
+
+## Phase 08.1 — Penyesuaian Beranda dan Dompet
+
+Pemilik mengonfirmasi screenshot sudah bekerja di Android dan menyetujui perbaikan berdasarkan lima tangkapan layar. Acuan visual ada di `visuals/home.png` dan `visuals/wallet.png`. Tahap ini memakai data contoh yang sama tanpa migrasi basis data atau perubahan rumus keuangan.
+
+- `Wallet.tsx`, `WalletParts.tsx`, `Credit.tsx` dan `CreditForm.tsx` merapikan daftar aset, kartu utang, jatuh tempo dan akses ke detail pembayaran. Ringkasan menempatkan aset dan utang berdampingan jika cukup ruang. Tren 7H, 30H dan 6B memakai riwayat lokal yang tersedia.
+- `Home.tsx` dan `BalanceDeck.tsx` merapikan kartu saldo, aksi cepat, anggaran dan tagihan sehingga aktivitas terbaru lebih mudah dilihat. Ketuk ikon informasi untuk membaca keterangan estimasi.
+- Komponen di `src/ui/` menyesuaikan format rupiah, tanggal, ilustrasi, navigasi dan pembungkusan teks. Nominal panjang dapat turun ke baris berikutnya.
+
+Dari `mobile/`, `npm.cmd test -- --no-verbose --silent` lulus 71/71, termasuk navigasi tagihan dalam bahasa Indonesia dengan teks besar dan perlindungan nominal. Tes startup sempat melewati 5 detik saat pemeriksaan lain berjalan bersamaan, lalu lulus pada pengulangan terpisah dengan batas waktu yang sama. Typecheck dan lint lulus. Ekspor Android dev dan Hermes rilis berhasil. Penanda basis data demo tidak ditemukan pada bundel rilis. Baseline web terpisah lulus 54/54 dengan 23 peringatan lint lama.
+
+Simulasi React Native Web menguji lebar 360, 384 dan 412, bahasa Indonesia dan Inggris, teks hingga 200%, nama panjang serta beberapa kartu. Tampilan Android fisik setelah revisi ini masih perlu diperiksa. Tekan `r` di Metro yang aktif atau jalankan `npm.cmd start -- --go --clear` dari `mobile/`. Buka PIN demo, bandingkan ketiga tab Dompet dan geser kartu Beranda. Coba buka tagihan dari Beranda, sembunyikan saldo dan periksa kembali saat ukuran teks diperbesar. Phase 09 belum dimulai.

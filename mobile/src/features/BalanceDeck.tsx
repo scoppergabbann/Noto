@@ -69,14 +69,14 @@ export function BalanceDeck() {
               accessibilityElementsHidden={index !== active}
               importantForAccessibility={index === active ? "auto" : "no-hide-descendants"}
             >
-              <View
-                style={[styles.art, totals && styles.dim]}
-                pointerEvents="none"
-                importantForAccessibility="no-hide-descendants"
-              >
-                <Sunrise />
-              </View>
               <View style={styles.heroMain}>
+                <View
+                  style={[StyleSheet.absoluteFill, fontScale > 1.35 && styles.dim]}
+                  pointerEvents="none"
+                  importantForAccessibility="no-hide-descendants"
+                >
+                  <Sunrise base={backgroundColor} />
+                </View>
                 <View style={styles.topRow}>
                   <Button
                     style={[ui.row, styles.eye]}
@@ -95,7 +95,6 @@ export function BalanceDeck() {
                   )}
                 </View>
                 <ProtectedAmount hero light visible minor={totals?.[metric]} />
-                {metric === "available" && <Text style={styles.estimate}>{t.estimate}</Text>}
               </View>
               <View style={[styles.footer, fontScale > 1.25 && styles.stack]}>
                 <Text style={styles.label}>{t[footer]}</Text>
@@ -170,7 +169,7 @@ export function Calculation({ metric }: { metric: Metric }) {
 }
 
 const styles = StyleSheet.create({
-  deck: { paddingTop: 14, marginBottom: -8 },
+  deck: { paddingTop: 12, marginBottom: -9 },
   topEdge: {
     position: "absolute",
     height: 40,
@@ -201,14 +200,12 @@ const styles = StyleSheet.create({
   },
   slides: { alignItems: "stretch" },
   hero: { justifyContent: "space-between", alignSelf: "stretch" },
-  heroMain: { minHeight: 110, paddingHorizontal: space.page, paddingBottom: 10 },
-  art: { position: "absolute", left: 0, right: 0, top: 0, height: 110 },
-  dim: { opacity: 0.46 },
+  heroMain: { minHeight: 95, paddingHorizontal: space.page, paddingBottom: 11, flexGrow: 1 },
+  dim: { opacity: 0.32 },
   info: { ...ui.center, width: 26, height: 26, borderRadius: 13, backgroundColor: "#493628" },
-  topRow: { ...ui.row, justifyContent: "space-between", marginRight: -10 },
-  eye: { maxWidth: "78%" },
+  topRow: { ...ui.row, justifyContent: "space-between", marginRight: -10, marginTop: -2 },
+  eye: { maxWidth: "78%", gap: 13 },
   label: { fontSize: 14, flexShrink: 1, fontFamily: font.body, color: color.cream },
-  estimate: { marginTop: 4, fontFamily: font.bold, fontSize: 12, color: color.cream },
   footer: {
     ...ui.row,
     justifyContent: "space-between",
@@ -216,11 +213,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: "#BD8352",
     marginHorizontal: space.page,
-    paddingVertical: space.md,
-    minHeight: 48,
+    paddingVertical: 9,
+    minHeight: 39,
   },
   stack: { flexDirection: "column", alignItems: "flex-start" },
-  indicators: { ...ui.center, flexDirection: "row", marginBottom: -6 },
+  indicators: { ...ui.center, flexDirection: "row", marginTop: -6 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#BCA799" },
   selected: { width: 22, backgroundColor: color.action },
   line: { ...ui.row, flexWrap: "wrap", justifyContent: "space-between" },

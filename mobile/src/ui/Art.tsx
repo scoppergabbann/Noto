@@ -82,7 +82,7 @@ const ridges = [
   "M169 109C191 96 195 95 228 104S303 67 355 99",
 ];
 
-export function Sunrise() {
+export function Sunrise({ base = color.coffee }: { base?: string } = {}) {
   return (
     <Svg
       width="100%"
@@ -96,24 +96,25 @@ export function Sunrise() {
           <Stop stopColor="#F1AC60" />
           <Stop offset="1" stopColor="#BE6C32" />
         </LinearGradient>
-        <LinearGradient id="horizon" x1="0" y1="0" x2="1" y2="0">
+        <LinearGradient id="horizon" x1="0%" y1="0%" x2="100%" y2="0%">
           <Stop stopColor="#D98442" stopOpacity="0" />
-          <Stop offset="0.58" stopColor="#F5B661" />
+          <Stop offset="0.58" stopColor="#F5B661" stopOpacity="0.2" />
+          <Stop offset="0.76" stopColor="#F5B661" />
           <Stop offset="1" stopColor="#CD7D3D" />
         </LinearGradient>
-        <LinearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-          <Stop stopColor="#67412D" />
-          <Stop offset="1" stopColor={color.coffee} />
+        <LinearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
+          <Stop stopColor="#A55C31" stopOpacity={0.24} />
+          <Stop offset="1" stopColor="#A55C31" stopOpacity={0} />
         </LinearGradient>
       </Defs>
       <Rect width="350" height="110" fill="url(#sky)" />
-      <G stroke="#F8BC72" strokeLinecap="round" strokeWidth="1">
+      <G stroke="#F8BC72" strokeLinecap="round" strokeWidth="1" transform="translate(0 5)">
         {Array.from({ length: 11 }, (_, i) => (
           <Path key={i} d="M293 7V26" transform={`rotate(${(i - 5) * 15} 293 56)`} />
         ))}
         <Circle cx={293} cy={56} r={23} fill="url(#sun)" />
       </G>
-      <Path d={ridges[0] + "V110H78Z"} fill={color.coffee} />
+      <Path d={ridges[0] + "V110H78Z"} fill={base} />
       {ridges.map((d, i) => (
         <Path key={d} d={d} fill="none" stroke="url(#horizon)" strokeWidth={i === 0 ? 1.2 : 0.8} />
       ))}

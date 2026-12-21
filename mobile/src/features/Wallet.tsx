@@ -14,7 +14,8 @@ import { locale } from "../ui/copy";
 import { Button, Page, Card, ProtectedAmount } from "../ui/components";
 import { Icon, Sunrise } from "../ui/Art";
 import { color, ui } from "../ui/theme";
-import { Action, Line, goalName, useWallet, type Totals } from "./WalletParts";
+import { Line, useWallet, type Totals } from "./WalletParts";
+import { CreditList } from "./Credit";
 
 const tabs = ["overview", "assets", "liabilities"] as const;
 const palette = ["#764428", "#D69245", "#889969", "#AB6042", "#5B7768", "#C9A17B"];
@@ -29,7 +30,7 @@ function Content({ totals }: { totals: Totals }) {
   const [archived, setArchived] = useState(false);
   const { accounts, summary: s, book, day, money, t, show, language } = useWallet(totals, currency);
   const { fontScale, width } = useWindowDimensions();
-  const compact = width / fontScale < 320;
+  const compact = width / fontScale < 282;
   const overview = tab === "overview";
   const active = accounts.filter((a) => !a.archived);
   const past = accounts.filter((a) => a.archived);
@@ -41,12 +42,11 @@ function Content({ totals }: { totals: Totals }) {
     (g) => g.total !== 0,
   );
   const title = overview ? t.netWorth : tab === "assets" ? t.allAssets : t.allDebts;
-  const debts = [...s.debts].filter(([, d]) => d.remaining);
   const budgets = book.budgets.filter(
     (b) => b.month === day.slice(0, 7) && b.currency === currency,
   );
   const goals = (
-    <Card>
+    <Card compact>
       <Line
         icon="allocation"
         label={t.goals}
@@ -108,22 +108,14 @@ function Content({ totals }: { totals: Totals }) {
         ))}
       </View>
       <View style={w.hero}>
-        <View
-          style={[
-            w.scene,
-            (compact ||
-              money(overview ? s.netWorth : tab === "assets" ? s.assets : s.debt).length > 14) && {
-              opacity: 0.35,
-            },
-          ]}
-          pointerEvents="none"
-        >
-          <Sunrise />
-        </View>
-        <View style={ui.row}>
-          <Text style={[ui.heading, w.light, ui.grow]}>{title}</Text>
-        </View>
-        <View style={w.amount}>
+        <View style={w.heroBody}>
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, (compact || fontScale > 1.35) && w.dim]}
+          >
+            <Sunrise />
+          </View>
+          <Text style={[ui.label, w.light]}>{title}</Text>
           <ProtectedAmount
             visible
             hero
@@ -133,11 +125,11 @@ function Content({ totals }: { totals: Totals }) {
           />
         </View>
         {overview && (
-          <View style={[w.pair, (compact || money(s.assets).length > 13) && w.vertical]}>
+          <View style={w.pair}>
             {(["assets", "liabilities"] as const).map((k) => (
               <Button key={k} style={w.column} onPress={() => setTab(k)}>
-                <Text style={[ui.body, w.light]}>{t[k]}</Text>
-                <Text style={[ui.amount, w.light]}>
+                <Text style={[ui.body, w.light, w.caption]}>{t[k]}</Text>
+                <Text style={[ui.amount, w.light, w.pairAmount]}>
                   {money(k === "assets" ? s.assets : s.debt)}
                 </Text>
               </Button>
@@ -146,7 +138,7 @@ function Content({ totals }: { totals: Totals }) {
         )}
       </View>
       {(s.shortages.size > 0 || s.free < 0) && (
-        <Card>
+        <Card compact>
           <Line
             icon="info"
             label={t.shortage}
@@ -165,7 +157,7 @@ function Content({ totals }: { totals: Totals }) {
         <>
           <Trend book={book} day={day} currency={currency} money={money} />
           {mix.length > 0 && (
-            <Card>
+            <Card compact>
               <Text style={ui.heading}>{t.composition}</Text>
               <View style={[ui.row, compact && w.vertical]}>
                 {s.assets > 0 && mix.every((x) => x.total > 0) && (
@@ -225,24 +217,31 @@ function Content({ totals }: { totals: Totals }) {
         </>
       ) : tab === "assets" ? (
         <>
-          <Card>
-            <Text style={ui.heading}>{t.myAssets}</Text>
+          <Card compact>
+            <View style={w.heading}>
+              <Text style={[ui.heading, w.shrink]}>{t.myAssets}</Text>
+              <Button style={w.add} onPress={() => show({ wallet: "open", currency })}>
+                <Icon name="plus" size={15} tint={color.action} />
+                <Text style={ui.link}>{t.newAccount}</Text>
+              </Button>
+            </View>
             {!active.length && <Text style={ui.body}>{t.noAccounts}</Text>}
             {[...active, ...(archived ? past : [])].map((a) => (
-              <Line
-                key={a.id}
-                icon={
-                  a.type === "ewallet"
-                    ? "wallet"
-                    : a.type === "rdn"
-                      ? "investment"
-                      : (a.type ?? "bank")
-                }
-                label={a.name}
-                hint={a.archived ? t.archived : t[a.type ?? "bank"]}
-                value={money(s.balances.get(a.id)!)}
-                onPress={() => show({ wallet: "account", currency, id: a.id })}
-              />
+              <View key={a.id} style={w.assetRow}>
+                <Line
+                  icon={
+                    a.type === "ewallet"
+                      ? "wallet"
+                      : a.type === "rdn"
+                        ? "investment"
+                        : (a.type ?? "bank")
+                  }
+                  label={a.name}
+                  hint={a.archived ? t.archived : undefined}
+                  value={money(s.balances.get(a.id)!)}
+                  onPress={() => show({ wallet: "account", currency, id: a.id })}
+                />
+              </View>
             ))}
             {!!s.receivable && (
               <Line icon="income" label={t.receivable} value={money(s.receivable)} />
@@ -257,41 +256,17 @@ function Content({ totals }: { totals: Totals }) {
                 </Text>
               </Button>
             )}
-            <Action title={t.newAccount} run={() => show({ wallet: "open", currency })} />
           </Card>
           {goals}
         </>
       ) : (
         <>
-          <Card>
-            <Text style={ui.heading}>{t.myDebts}</Text>
-            {!debts.length && <Text style={ui.body}>{t.noDebts}</Text>}
-            {debts.map(([id, d]) => (
-              <Line
-                key={id}
-                icon="payment"
-                label={goalName(id, t)}
-                hint={d.dueDate}
-                value={money(d.remaining)}
-                onPress={() => show({ wallet: "liability", currency, id })}
-              />
-            ))}
-          </Card>
-          <Card>
+          <CreditList totals={totals} currency={currency} />
+          <Card compact>
             <Line label={t.commitment} value={money(s.reserveRequired)} />
             <Line label={t.reserve} value={money(s.reserve)} />
             <Line label={t.gap} value={money(s.reserveShortfall)} warn={!!s.reserveShortfall} />
           </Card>
-          {!!s.nextBill && (
-            <Card>
-              <Line
-                label={t.bills}
-                hint={s.nextBill.date}
-                icon="calendar"
-                value={money(s.nextBill.amount)}
-              />
-            </Card>
-          )}
         </>
       )}
     </Page>
@@ -311,24 +286,39 @@ function Trend({
 }) {
   const { t, language } = useDemo();
   const { fontScale } = useWindowDimensions();
+  const periods = [
+    ["weekLabel", "lastWeek", 7],
+    ["monthLabel", "lastMonth", 30],
+    ["halfLabel", "lastHalf", 6],
+  ] as const;
+  const [range, setRange] = useState<7 | 30 | 6>(7);
+  const monthly = range === 6;
   const series = useMemo(() => {
     const start = book.events
-      .filter((e) => e.currency === currency)
+      .filter((e) => e.currency === currency && e.date <= day)
       .map((e) => e.date)
       .sort()[0];
     if (!start) return [];
-    return Array.from({ length: 7 }, (_, i) =>
-      new Date(Date.parse(day) - (6 - i) * 86400000).toISOString().slice(0, 10),
-    )
+    const end = new Date(day);
+    // Never backfill missing history with zero balances.
+    return Array.from({ length: range }, (_, i) => {
+      const back = range - i - 1;
+      if (!back) return day;
+      const instant = monthly
+        ? Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1 - back, 0)
+        : end.getTime() - back * 86400000;
+      return new Date(instant).toISOString().slice(0, 10);
+    })
       .filter((d) => d >= start)
-      .map((d) => ({ date: d, value: summarize(book, d, currency).netWorth }));
-  }, [book, currency, day]);
+      .map((date) => ({ date, value: summarize(book, date, currency).netWorth }));
+  }, [book, currency, day, range, monthly]);
   const values = series.map((v) => v.value);
   const min = Math.min(...values),
     max = Math.max(...values);
   const fmt = new Intl.DateTimeFormat(locale[language], {
-    day: "numeric",
+    day: monthly ? undefined : "numeric",
     month: "short",
+    year: monthly ? "numeric" : undefined,
     timeZone: "UTC",
   });
   const points = values.map(
@@ -338,20 +328,63 @@ function Trend({
       "," +
       (max === min ? 36 : 70 - (62 * (v - min)) / (max - min)),
   );
+  const delta =
+    values.length > 1 && values[0] > 0 ? (values.at(-1)! - values[0]) / values[0] : null;
+  const change =
+    delta === null
+      ? null
+      : new Intl.NumberFormat(locale[language], {
+          style: "percent",
+          signDisplay: "exceptZero",
+          maximumFractionDigits: 2,
+        }).format(delta);
   return (
-    <Card>
-      <Text style={ui.heading}>{t.trend}</Text>
+    <Card compact>
+      <View style={w.heading}>
+        <Text style={[ui.heading, w.shrink]}>{t.trend}</Text>
+        <View style={w.ranges} accessibilityRole="radiogroup">
+          {periods.map(([label, full, n]) => (
+            <Button
+              key={n}
+              accessibilityRole="radio"
+              accessibilityLabel={t[full]}
+              accessibilityState={{ checked: n === range }}
+              onPress={() => setRange(n)}
+            >
+              <View style={[w.period, n === range && w.selected]}>
+                <Text style={[ui.label, w.caption, n === range && w.light]}>{t[label]}</Text>
+              </View>
+            </Button>
+          ))}
+        </View>
+      </View>
       {series.length < 2 ? (
-        <Text style={ui.body}>{t.noTrend}</Text>
+        <>
+          {series.length === 1 && (
+            <Text style={ui.label}>{fmt.format(new Date(series[0].date))}</Text>
+          )}
+          <Text style={ui.body}>{t.noTrend}</Text>
+        </>
       ) : (
         <>
+          {delta !== null && (
+            <Text
+              style={[
+                ui.label,
+                w.caption,
+                { color: delta < 0 ? color.negative : delta > 0 ? color.positive : color.muted },
+              ]}
+            >
+              {change} {t.changeSince.replace("{date}", fmt.format(new Date(series[0].date)))}
+            </Text>
+          )}
           <View
             accessible
             accessibilityLabel={series
               .map((e) => fmt.format(new Date(e.date)) + " " + money(e.value))
               .join(", ")}
           >
-            <Svg width="100%" height={76} viewBox="0 0 300 80" preserveAspectRatio="none">
+            <Svg width="100%" height={68} viewBox="0 0 300 80" preserveAspectRatio="none">
               <Defs>
                 <LinearGradient id="trend" x1="0%" y1="0%" x2="0%" y2="100%">
                   <Stop offset="0%" stopColor={color.caramel} stopOpacity={0.32} />
@@ -378,8 +411,8 @@ function Trend({
             {series.map(({ date }, i) =>
               i === 0 ||
               i === series.length - 1 ||
-              (fontScale <= 1.3 && i === 3 && series.length >= 6) ? (
-                <Text key={date} style={ui.body}>
+              (fontScale <= 1.3 && i === Math.floor(series.length / 2) && series.length >= 5) ? (
+                <Text key={date} style={[ui.body, w.caption, w.shrink]}>
                   {fmt.format(new Date(date))}
                 </Text>
               ) : null,
@@ -394,18 +427,35 @@ const w = StyleSheet.create({
   tabs: { ...ui.row, gap: 2, backgroundColor: color.sand, padding: 3, borderRadius: 16 },
   vertical: { flexDirection: "column", alignItems: "stretch" },
   selected: { backgroundColor: color.coffee },
-  hero: {
-    backgroundColor: color.coffee,
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    overflow: "hidden",
-  },
-  scene: { position: "absolute", top: 0, left: 0, right: 0, height: 116 },
-  amount: { alignItems: "flex-start", minHeight: 75, paddingTop: 7 },
+  hero: { backgroundColor: color.coffee, borderRadius: 18, overflow: "hidden" },
+  heroBody: { minHeight: 94, padding: 16, justifyContent: "center", gap: 4 },
+  dim: { opacity: 0.28 },
   light: { color: color.cream },
-  pair: { ...ui.row, paddingTop: 8, borderTopWidth: 1, borderColor: "#A68768" },
-  column: { alignItems: "flex-start", flexGrow: 1, flexShrink: 1 },
+  pair: {
+    ...ui.row,
+    flexWrap: "wrap",
+    marginHorizontal: 16,
+    paddingVertical: 5,
+    borderTopWidth: 1,
+    borderColor: "#A68768",
+    columnGap: 12,
+    rowGap: 4,
+  },
+  column: {
+    alignItems: "flex-start",
+    flexGrow: 1,
+    flexBasis: "auto",
+    maxWidth: "100%",
+    minWidth: "44%",
+    gap: 2,
+  },
+  caption: { fontSize: 12 },
+  pairAmount: { fontSize: 15, maxWidth: "100%" },
+  heading: { ...ui.row, justifyContent: "space-between", flexWrap: "wrap", rowGap: 0 },
+  add: { ...ui.row, gap: 4 },
+  assetRow: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.line },
+  ranges: { flexDirection: "row", flexWrap: "wrap" },
+  period: { minWidth: 42, minHeight: 28, ...ui.center, borderRadius: 9, paddingHorizontal: 5 },
   legend: { ...ui.row, paddingVertical: 4 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   full: { width: "100%" },
