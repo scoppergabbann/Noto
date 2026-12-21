@@ -1,0 +1,554 @@
+import { act, fireEvent, renderRouter, screen, testRouter } from "expo-router/testing-library";
+import { AccessibilityInfo, AppState, Keyboard, useWindowDimensions } from "react-native";
+import { localDevice } from "../src/data/native";
+import { activityMonth } from "../src/data/activity";
+import { LocalAccess } from "../src/data/access";
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes, randomUUID } from "node:crypto";
+import { formatMoney } from "../src/ui/copy";
+
+jest.mock("../src/data/native", () => ({ localDevice: jest.fn() }));
+jest.mock("expo-font", () => ({ useFonts: () => [true, null] }));
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 24, bottom: 36, left: 0, right: 0 }),
+}));
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
+
+let device: LocalAccess;
+let db: DatabaseSync;
+const pin = "0" + randomUUID().replace(/\D/g, "").padEnd(5, "0").slice(0, 5);
+async function typePin(code = pin) {
+  for (const n of code) await press(n);
+}
+async function start() {
+  device.enroll("demo", device.challenge(pin), pin);
+  await renderRouter("./app");
+  await screen.findByLabelText("Unlock balances");
+}
+async function unlocked() {
+  await start();
+  await press("Unlock balances");
+  await typePin();
+}
+beforeEach(() => {
+  db = new DatabaseSync(":memory:");
+  const values = new Map<string, string>();
+  device = new LocalAccess(
+    {
+      execSync: (sql) => db.exec(sql),
+      isInTransactionSync: () => db.isTransaction,
+      runSync: (sql, ...args) => db.prepare(sql).run(...args),
+      getAllSync: <T,>(sql: string, ...args: (string | number | null)[]) =>
+        db.prepare(sql).all(...args) as T[],
+    },
+    {
+      getItem: (k) => values.get(k) ?? null,
+      setItem: (k, v) => {
+        values.set(k, v);
+      },
+    },
+    () => new Uint8Array(randomBytes(32)),
+    randomUUID,
+  );
+  jest.mocked(localDevice).mockResolvedValue(device);
+  jest
+    .mocked(useWindowDimensions)
+    .mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: 1 });
+});
+
+afterEach(() => {
+  db.close();
+  jest.restoreAllMocks();
+});
+
+it("fails closed on startup, retries, and waits for explicit reset confirmation", async () => {
+  jest.mocked(localDevice).mockRejectedValueOnce(new Error("unavailable"));
+  device.enroll("demo", device.challenge(pin), pin);
+  await renderRouter("./app");
+  await fireEvent.press(await screen.findByText("Try again"));
+  await press("Profile");
+  await fireEvent.press(screen.getByText("Erase demo and PIN"));
+  expect(device.active()).toBe("demo");
+  await fireEvent.press(screen.getByText("Cancel"));
+  expect(device.active()).toBe("demo");
+  await fireEvent.press(screen.getByText("Erase demo and PIN"));
+  await fireEvent.press(screen.getByRole("button", { name: "Erase demo and PIN" }));
+  expect(await screen.findByText("Welcome to Noto")).toBeVisible();
+  expect(device.active()).toBeNull();
+});
+
+it("supports the accessibility chooser and keeps the panel above the system inset", async () => {
+  await unlocked();
+  await fireEvent(screen.getByLabelText("Add transaction"), "accessibilityAction", {
+    nativeEvent: { actionName: "longpress" },
+  });
+  expect(screen.getByTestId("sheet-body")).toHaveStyle({ paddingBottom: 36 });
+  expect(screen.queryByRole("tab", { name: "Home" })).toBeNull();
+  await fireEvent.press(screen.getByText("Allocation"));
+  expect(screen.getByText("Allocate funds")).toBeVisible();
+  await press("Close");
+  await press("Profile");
+  await fireEvent.press(screen.getByText("Component preview"));
+  expect(screen.getByLabelText("Amount hidden")).toBeVisible();
+  await press("Back");
+  expect(screen.getByText("Language")).toBeVisible();
+});
+
+async function press(name: string) {
+  await fireEvent.press(screen.getByLabelText(name));
+}
+
+it("creates a PIN with leading zero, rejects a mismatch and signs out without exposing history", async () => {
+  await renderRouter("./app");
+  await fireEvent.press(await screen.findByText("Explore Demo"));
+  expect(screen.getByText("Create a 6-digit PIN")).toBeVisible();
+  await typePin();
+  expect(screen.getByText("Confirm your PIN")).toBeVisible();
+  await typePin("9" + pin.slice(1));
+  expect(screen.getByText(/don’t match/)).toBeVisible();
+  expect(device.active()).toBeNull();
+  await typePin();
+  await typePin();
+  const balance = formatMoney(28_000_000, "IDR", "en");
+  expect(screen.getByText(balance)).toBeVisible();
+  await press("Lock balances");
+  expect(screen.queryByText(balance)).toBeNull();
+  await press("Wallet");
+  expect(screen.getByText("Enter your PIN")).toBeVisible();
+  await typePin("9" + pin.slice(1));
+  expect(screen.getByText(/Incorrect PIN/)).toBeVisible();
+  expect(screen.queryByText(balance)).toBeNull();
+  await fireEvent(screen.getByTestId("bottom-sheet"), "requestClose");
+  expect(screen.queryByText(balance)).toBeNull();
+  await press("Profile");
+  await fireEvent.press(screen.getByText("Sign out"));
+  expect(screen.getByText("Welcome to Noto")).toBeVisible();
+  expect(device.active()).toBeNull();
+  await fireEvent.press(screen.getByText("Explore Demo"));
+  expect(screen.getByText("Enter your PIN")).toBeVisible();
+  expect(screen.queryByText(balance)).toBeNull();
+}, 20000);
+
+it("blocks cold links to private tabs and clears the grant when leaving a protected screen", async () => {
+  const listener = jest.spyOn(AppState, "addEventListener");
+  device.enroll("demo", device.challenge(pin), pin);
+  await renderRouter("./app", { initialUrl: "/wallet" });
+  await screen.findByLabelText("Unlock balances");
+  expect(screen.queryByText("Overview")).toBeNull();
+  await press("Unlock balances");
+  await typePin();
+  await press("Wallet");
+  expect(screen.getByText("Overview")).toBeVisible();
+  const handlers = listener.mock.calls.filter(([name]) => name === "change");
+  const change = (state: string) => handlers.forEach(([, notify]) => notify(state as never));
+  await act(() => change("background" as never));
+  expect(() => device.summary()).toThrow();
+  expect(screen.queryByText("Overview")).toBeNull();
+  await act(() => change("active" as never));
+  expect(screen.getByLabelText("Unlock balances")).toBeVisible();
+  expect(screen.queryByText(formatMoney(28_000_000, "IDR", "en"))).toBeNull();
+}, 15000);
+
+it("allows only new expense and income while locked, then removes amount and note", async () => {
+  await start();
+  await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
+  expect(screen.queryByText("Allocation")).toBeNull();
+  await fireEvent.press(screen.getByText("Expense"));
+  await press("8");
+  await press("000");
+  await fireEvent.changeText(screen.getByLabelText("Note"), "synthetic");
+  await fireEvent.press(screen.getByText("Save expense"));
+  expect(screen.getByText("Transaction saved")).toBeVisible();
+  expect(screen.queryByText(formatMoney(8000, "IDR", "en"))).toBeNull();
+  expect(screen.queryByDisplayValue("synthetic")).toBeNull();
+  expect(() => device.summary()).toThrow();
+  await press("Close");
+  await press("Unlock balances");
+  await typePin();
+  expect(screen.getByText(formatMoney(27_992_000, "IDR", "en"))).toBeVisible();
+}, 15000);
+
+it("sets up a starting balance and switches to an isolated empty profile", async () => {
+  await renderRouter("./app");
+  await fireEvent.press(await screen.findByText("Guided Setup"));
+  await fireEvent.changeText(screen.getByLabelText("Test account name"), "Demo account");
+  await press("5");
+  await press("000");
+  await fireEvent.press(screen.getByText("Continue to PIN"));
+  await typePin();
+  await typePin();
+  expect(device.summary()).toMatchObject({ cash: 5000, cashIn: 0 });
+  await press("Profile");
+  await fireEvent.press(screen.getByText("Switch profile"));
+  expect(() => device.summary()).toThrow();
+  await fireEvent.press(screen.getByText("Start Fresh"));
+  await typePin();
+  await typePin();
+  expect(device.summary().cash).toBe(0);
+  expect(screen.getByText("No budget set for this month.")).toBeVisible();
+  expect(screen.getByText("No upcoming bills.")).toBeVisible();
+  expect(screen.getByText("No transactions yet.")).toBeVisible();
+  expect(screen.queryByTestId("budget-chart")).toBeNull();
+  expect(screen.queryByText(formatMoney(5000, "IDR", "en"))).toBeNull();
+}, 15000);
+
+it("pages through the three balances and removes details, activity and progress on lock", async () => {
+  await unlocked();
+  expect(screen.getByTestId("budget-chart").props.accessibilityValue).toEqual({ text: "28%" });
+  expect(screen.getAllByTestId("recent-row")).toHaveLength(3);
+  const deck = screen.getByTestId("balances");
+  await fireEvent(deck, "momentumScrollEnd", { nativeEvent: { contentOffset: { x: 328 } } });
+  expect(screen.getByLabelText("Show Net Worth card").props.accessibilityState.selected).toBe(true);
+  expect(screen.getByText(formatMoney(26_000_000, "IDR", "en"))).toBeVisible();
+  await press("Show Available to Spend card");
+  expect(screen.getByText(formatMoney(3_000_000, "IDR", "en"))).toBeVisible();
+  await press("How this is calculated");
+  expect(screen.getByText(/Demo estimate\./)).toBeVisible();
+  expect(screen.getByText(formatMoney(18_000_000, "IDR", "en"))).toBeVisible();
+  await press("Close");
+  await press("Lock balances");
+  expect(screen.queryByTestId("budget-chart")).toBeNull();
+  expect(screen.queryByTestId("recent-row")).toBeNull();
+  expect(screen.queryByLabelText("How this is calculated")).toBeNull();
+  expect(screen.queryByText(/IDR|Bank A|28%|Coffee/, { includeHiddenElements: true })).toBeNull();
+  await press("Show Cash Balance card");
+  expect(screen.getByLabelText("Unlock balances")).toBeVisible();
+}, 15000);
+
+it("refreshes changes locally and hides all data if a read fails", async () => {
+  await unlocked();
+  device.save({
+    kind: "expense",
+    account: "bank-a",
+    id: randomUUID(),
+    amount: 40_000,
+    currency: "IDR",
+    category: "food",
+  });
+  await press("Refresh local data");
+  expect(await screen.findByText("32%")).toBeVisible();
+  expect(screen.getByText(formatMoney(27_960_000, "IDR", "en"))).toBeVisible();
+  jest.spyOn(device, "summary").mockImplementationOnce(() => {
+    throw new Error("read failed");
+  });
+  await press("Refresh local data");
+  expect(await screen.findByText(/Couldn’t refresh/)).toBeVisible();
+  expect(screen.queryByTestId("recent-row")).toBeNull();
+  expect(() => device.summary()).toThrow();
+  await fireEvent.press(screen.getByText("Try again"));
+  expect(await screen.findByLabelText("Unlock balances")).toBeVisible();
+}, 15000);
+
+it("edits coffee from its receipt, recalculates the calendar and restores a confirmed deletion", async () => {
+  device.enroll("guided", device.challenge(pin), pin, { name: "Cash", amount: 10_000_000 });
+  await renderRouter("./app");
+  await press("Unlock balances");
+  await typePin();
+  await press("Add transaction");
+  await press("2");
+  await press("8");
+  await press("000");
+  await fireEvent.changeText(screen.getByLabelText("Merchant"), "Kopi Tuku");
+  await fireEvent.press(screen.getByText("Save expense"));
+  await press("Close");
+  expect(screen.getAllByText(formatMoney(9_972_000, "IDR", "en"))).toHaveLength(2);
+  await press("Activity");
+  await fireEvent.press(screen.getByText("Kopi Tuku"));
+  await fireEvent.press(screen.getByText("Edit transaction"));
+  await press("Clear");
+  await press("3");
+  await press("0");
+  await press("000");
+  await fireEvent.press(screen.getByText("Save changes"));
+  await press("Close");
+  await fireEvent.press(screen.getByText("Calendar"));
+  expect(screen.getByText("−" + formatMoney(30_000, "IDR", "en"))).toBeVisible();
+  await fireEvent.press(screen.getByText("Kopi Tuku"));
+  await press("More details");
+  await fireEvent.press(screen.getByText("Delete transaction"));
+  expect(device.summary().cash).toBe(9_970_000);
+  await fireEvent.press(screen.getByRole("button", { name: "Delete transaction" }));
+  expect(device.summary().cash).toBe(10_000_000);
+  await fireEvent.press(screen.getByText("Undo"));
+  expect(screen.getByText("Kopi Tuku")).toBeVisible();
+  await press("Home");
+  expect(screen.getAllByText(formatMoney(9_970_000, "IDR", "en"))).toHaveLength(2);
+}, 30000);
+
+it("validates a split and settles an advance from the original receipt", async () => {
+  await unlocked();
+  const before = device.summary();
+  await press("Add transaction");
+  await press("5");
+  await press("0");
+  await press("000");
+  await fireEvent.changeText(screen.getByLabelText("Merchant"), "Shared lunch");
+  await fireEvent.press(screen.getByText("More details"));
+  await fireEvent.press(screen.getByText("Add to favorites"));
+  expect(device.summary().activity.favorites).toContain("coffee");
+  await fireEvent.press(screen.getByText("Split expense"));
+  await fireEvent.changeText(screen.getByLabelText("Coffee"), "10000");
+  await fireEvent.changeText(screen.getByLabelText("Food"), "20000");
+  await fireEvent.press(screen.getByText("Save expense"));
+  expect(screen.getByText("Check the category amounts and the advance.")).toBeVisible();
+  expect(device.summary().cash).toBe(before.cash);
+  await fireEvent.changeText(screen.getByLabelText("Paid for others"), "20000");
+  await fireEvent.press(screen.getByText("Save expense"));
+  await press("Close");
+  expect(device.summary().receivable).toBe(20_000);
+  await fireEvent.press(screen.getByText("Shared lunch"));
+  await press("More details");
+  await fireEvent.press(screen.getByText("Record repayment"));
+  await press("2");
+  await press("0");
+  await press("000");
+  await fireEvent.press(screen.getByRole("button", { name: "Record repayment" }));
+  const result = device.summary();
+  expect(result).toMatchObject({ cash: before.cash - 30_000, receivable: 0 });
+  expect(activityMonth(result.activity, "2027-01", "IDR").totals.income).toBe(
+    activityMonth(before.activity, "2027-01", "IDR").totals.income,
+  );
+}, 30000);
+
+it("calculates a transfer and applies only its fee to the monthly cash flow", async () => {
+  await unlocked();
+  await fireEvent.press(screen.getByText("Transfer"));
+  await press("2");
+  await press("×");
+  await press("5");
+  await press("000");
+  await press("Calculate");
+  await fireEvent.changeText(screen.getByLabelText("Transfer fee"), "2500");
+  await fireEvent.press(screen.getByText("Save transfer"));
+  await press("Close");
+  expect(device.summary().cash).toBe(27_997_500);
+  await press("Activity");
+  await fireEvent.press(screen.getByLabelText("Filter"));
+  await fireEvent.press(screen.getByRole("button", { name: "Transfer" }));
+  expect(screen.getAllByTestId("activity-row")).toHaveLength(1);
+  await fireEvent.changeText(screen.getByLabelText("Search transactions"), "Bank B");
+  expect(screen.getAllByTestId("activity-row")).toHaveLength(1);
+  await fireEvent.press(screen.getByTestId("activity-row"));
+  expect(screen.getByText(formatMoney(10_000, "IDR", "en"))).toBeVisible();
+  expect(screen.getByText(formatMoney(2500, "IDR", "en"))).toBeVisible();
+}, 20000);
+
+it("keeps templates and merchant suggestions behind the PIN and duplicates only as a draft", async () => {
+  await unlocked();
+  await press("Add transaction");
+  await press("5");
+  await press("000");
+  await fireEvent.changeText(screen.getByLabelText("Merchant"), "Private café");
+  await fireEvent.press(screen.getByText("Save expense"));
+  await press("Close");
+  await fireEvent.press(screen.getByText("Private café"));
+  await press("More details");
+  await fireEvent.press(screen.getByText("Save as template"));
+  expect(device.summary().activity.templates).toHaveLength(1);
+  await fireEvent.press(screen.getByText("Duplicate as draft"));
+  expect(screen.getByDisplayValue("Private café")).toBeVisible();
+  await press("Close");
+  expect(device.summary().cash).toBe(27_995_000);
+  await press("Add transaction");
+  expect(screen.getByLabelText("Templates")).toBeVisible();
+  expect(screen.getByText("Private café")).toBeVisible();
+  await press("Close");
+  await press("Lock balances");
+  await press("Add transaction");
+  expect(screen.queryByLabelText("Templates")).toBeNull();
+  expect(screen.queryByText("Private café", { includeHiddenElements: true })).toBeNull();
+}, 20000);
+
+it("adds, reconciles and archives an RDN through Wallet and preserves its audit trail", async () => {
+  await unlocked();
+  await press("Wallet");
+  await fireEvent.press(screen.getByRole("tab", { name: "Assets" }));
+  await fireEvent.press(screen.getByText("Add account"));
+  await fireEvent.press(screen.getByText("RDN"));
+  await fireEvent.changeText(screen.getByLabelText("Name"), "Test RDN");
+  await fireEvent.changeText(screen.getByLabelText("Opening balance · IDR"), "500000");
+  expect(screen.getByText(formatMoney(28500000, "IDR", "en"))).toBeVisible();
+  await fireEvent.press(screen.getByRole("button", { name: "Add account" }));
+  await fireEvent.press(screen.getByText("Test RDN"));
+  await fireEvent.press(screen.getByText("Reconcile balance"));
+  await fireEvent.press(screen.getByText("Decrease"));
+  await fireEvent.changeText(screen.getByLabelText("Adjustment · IDR"), "50000");
+  await fireEvent.changeText(screen.getByLabelText("Reason"), "Counted");
+  await fireEvent.press(screen.getByText("Save adjustment"));
+  expect(device.summary().cash).toBe(28450000);
+  await fireEvent.press(screen.getByText("Test RDN"));
+  expect(screen.getByText(/Counted/)).toBeVisible();
+  await fireEvent.press(screen.getByText("Archive account"));
+  await fireEvent.press(screen.getByText("Archive account"));
+  expect(screen.queryByText("Test RDN")).toBeNull();
+  await fireEvent.press(screen.getByText("Archived (1)"));
+  await fireEvent.press(screen.getByText("Test RDN"));
+  expect(screen.getByText(/Counted/)).toBeVisible();
+  await press("Close");
+  await press("Lock balances");
+  expect(screen.queryByText("Test RDN", { includeHiddenElements: true })).toBeNull();
+}, 30000);
+
+it("uses Quick Add for a global goal and follows a subcategory limit through the month boundary", async () => {
+  await unlocked();
+  await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
+  await fireEvent.press(screen.getByText("Allocation"));
+  await fireEvent.changeText(screen.getByLabelText("Name"), "New bike");
+  await fireEvent.changeText(screen.getByLabelText("Amount · IDR"), "1000000");
+  await fireEvent.press(screen.getByText("Save changes"));
+  expect(device.summary()).toMatchObject({ cash: 28000000, available: 7000000, free: 2000000 });
+  await fireEvent.press(screen.getByText("Monthly budget"));
+  await fireEvent.press(screen.getByText("Set budget"));
+  await fireEvent.press(screen.getByText("Dining out"));
+  await fireEvent.changeText(screen.getByLabelText("Monthly limit · IDR"), "50000");
+  await fireEvent.press(screen.getByText("Save limit"));
+  await press("Add transaction");
+  await fireEvent.press(screen.getByText("Food"));
+  await press("2");
+  await press("000");
+  await fireEvent.press(screen.getByText("More details"));
+  await fireEvent.press(screen.getByText("Dining out"));
+  await fireEvent.press(screen.getByText(/Daily needs · Global/));
+  await fireEvent.press(screen.getByText("Save expense"));
+  await press("Close");
+  expect(device.summary()).toMatchObject({
+    cash: 27998000,
+    free: 2000000,
+    budget: { used: 282000, limit: 1000000 },
+  });
+  await fireEvent.press(screen.getByText("Monthly budget"));
+  expect(screen.getByText("4%")).toBeVisible();
+  await press("Next month");
+  expect(screen.getByText("No entries yet.")).toBeVisible();
+}, 30000);
+
+it("changes an allocation source without transferring cash, then moves tagged cash once", async () => {
+  await unlocked();
+  await press("Wallet");
+  await fireEvent.press(screen.getByText("Goals & allocations"));
+  await fireEvent.press(screen.getAllByText("Bank A")[0]);
+  expect(screen.getByRole("radio", { name: "Change source", checked: true })).toBeVisible();
+  await fireEvent.press(screen.getByText("Bank B"));
+  await fireEvent.changeText(screen.getByLabelText("Amount · IDR"), "1000000");
+  await fireEvent.press(screen.getByText("Save changes"));
+  const initial = device.summary().wallet;
+  expect(initial.balances.get("bank-a")).toBe(15000000);
+  expect(
+    initial.allocations.filter((p) => p.fund.goal === "emergency").map((p) => p.amount),
+  ).toEqual([3000000, 7000000]);
+  await press("Home");
+  await fireEvent.press(screen.getByText("Transfer"));
+  await press("1");
+  await press("000");
+  await press("000");
+  await fireEvent.press(screen.getByText("More details"));
+  await fireEvent.press(screen.getByText(/Emergency fund · Bank A/));
+  await fireEvent.press(screen.getByText("Save transfer"));
+  const after = device.summary().wallet;
+  expect(after.balances.get("bank-a")).toBe(14000000);
+  expect(after.balances.get("bank-b")).toBe(11000000);
+  expect(after.allocations.filter((p) => p.fund.goal === "emergency").map((p) => p.amount)).toEqual(
+    [2000000, 8000000],
+  );
+  expect(after).toMatchObject({
+    cash: 28000000,
+    monthlyExpense: 350000,
+    cashFlow: 0,
+    free: 3000000,
+    available: 8000000,
+  });
+}, 30000);
+
+it("opens the real home, switches tabs and returns in Android history order", async () => {
+  await unlocked();
+  expect(screen.getByRole("header", { name: "Noto" })).toBeVisible();
+  expect(screen.getAllByRole("tab")).toHaveLength(4);
+  await press("Activity");
+  expect(screen.getByText("Calendar")).toBeVisible();
+  await press("Wallet");
+  expect(screen.getByText("Overview")).toBeVisible();
+  await press("Insights");
+  expect(screen.getByText(/monthly expenses/)).toBeVisible();
+  await testRouter.back("/wallet");
+  await testRouter.back("/activity");
+  await testRouter.back("/");
+});
+
+it("opens an expense on tap, switches to the six choices and clears temporary input", async () => {
+  await unlocked();
+  await press("Add transaction");
+  expect(screen.getByText("Expense")).toBeVisible();
+  await press("8");
+  await press("000");
+  expect(screen.getByText(formatMoney(8000, "IDR", "en"))).toBeVisible();
+  await press("Delete last digit");
+  expect(screen.getByText(formatMoney(800, "IDR", "en"))).toBeVisible();
+  await press("Choose transaction type");
+  await fireEvent.press(screen.getByText("Card payment"));
+  expect(screen.getByText("Saving unavailable")).toBeVisible();
+  await press("Close");
+  await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
+  for (const label of [
+    "Expense",
+    "Income",
+    "Transfer",
+    "Investment",
+    "Card payment",
+    "Allocation",
+  ]) {
+    expect(screen.getByText(label)).toBeVisible();
+  }
+  await fireEvent.press(screen.getByText("Income"));
+  expect(screen.getByText(formatMoney(0, "IDR", "en"))).toBeVisible();
+  await fireEvent(screen.getByTestId("bottom-sheet"), "requestClose");
+  expect(screen.queryByLabelText("Close")).toBeNull();
+});
+
+it.each([
+  [360, 1],
+  [412, 1],
+  [360, 2],
+  [412, 2],
+])("renders EN and ID controls at %i dp and font scale %i", async (width, fontScale) => {
+  jest.mocked(useWindowDimensions).mockReturnValue({ width, height: 800, scale: 2, fontScale });
+  await start();
+  expect(screen.getAllByLabelText("Amount hidden")).toHaveLength(5);
+  await press("Profile");
+  await fireEvent.press(screen.getByText("USD"));
+  await fireEvent.press(screen.getByText("Bahasa Indonesia"));
+  await press("Tutup");
+  expect(screen.getByText("Saldo Kas")).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Beranda", selected: true })).toBeVisible();
+  await press("Tambah transaksi");
+  await press("1");
+  expect(screen.getByText(formatMoney(1, "USD", "id"))).toBeVisible();
+  await press("Tutup");
+  await press("Buka saldo");
+  expect(screen.getByText("Masukkan PIN")).toBeVisible();
+});
+
+it("responds to reduced motion, the keyboard and app backgrounding", async () => {
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+  const keyboard = jest.spyOn(Keyboard, "addListener");
+  const appState = jest.spyOn(AppState, "addEventListener");
+  await start();
+  await press("Add transaction");
+  expect(screen.getByTestId("bottom-sheet").props.animationType).toBe("none");
+  await fireEvent.changeText(screen.getByLabelText("Note"), "Demo");
+  await act(() =>
+    keyboard.mock.calls.findLast(([name]) => name === "keyboardDidShow")![1]({} as never),
+  );
+  expect(screen.queryByLabelText("000")).toBeNull();
+  await act(() =>
+    keyboard.mock.calls.findLast(([name]) => name === "keyboardDidHide")![1]({} as never),
+  );
+  expect(screen.getByLabelText("000")).toBeVisible();
+  await act(() =>
+    appState.mock.calls.findLast(([name]) => name === "change")![1]("background" as never),
+  );
+  expect(screen.queryByLabelText("Note")).toBeNull();
+});

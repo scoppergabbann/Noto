@@ -1,0 +1,99 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { AccessibilityInfo } from "react-native";
+import { dictionary, type Currency, type Language } from "./copy";
+
+export const kinds = [
+  "expense",
+  "income",
+  "transfer",
+  "investment",
+  "payment",
+  "allocation",
+] as const;
+export type Kind = (typeof kinds)[number];
+export type Metric = "cash" | "netWorth" | "available";
+export type TransactionPanel = {
+  action:
+    | "receipt"
+    | "edit"
+    | "duplicate"
+    | "refund"
+    | "reimbursement"
+    | "confirm"
+    | "deleted"
+    | "audit"
+    | "template";
+  id: string;
+  version: number;
+};
+export type WalletPanel = {
+  wallet:
+    | "open"
+    | "account"
+    | "archive"
+    | "adjust"
+    | "allocate"
+    | "budget"
+    | "liability"
+    | "goals"
+    | "budgets";
+  currency: Currency;
+  id?: string;
+  month?: string;
+};
+export type Panel =
+  | WalletPanel
+  | TransactionPanel
+  | "profile"
+  | "privacy"
+  | "saved"
+  | "reset"
+  | "examples"
+  | "chooser"
+  | Kind
+  | Metric;
+type Session = {
+  language: Language;
+  setLanguage: (value: Language) => void;
+  currency: Currency;
+  setCurrency: (value: Currency) => void;
+  panel: Panel | null;
+  reducedMotion: boolean;
+  show: (panel: Panel | null) => void;
+};
+
+const SessionContext = createContext<Session | null>(null);
+
+export function DemoSession({ children }: { children: ReactNode }) {
+  const [language, setLanguage] = useState<Language>("en");
+  const [currency, setCurrency] = useState<Currency>("IDR");
+  const [panel, show] = useState<Panel | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(true);
+  useEffect(() => {
+    let pending = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((value) => {
+      if (pending) setReducedMotion(value);
+    });
+    const motion = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => {
+      pending = false;
+      setReducedMotion(value);
+    });
+    return () => {
+      pending = false;
+      motion.remove();
+    };
+  }, []);
+  return (
+    <SessionContext.Provider
+      value={{ language, setLanguage, currency, setCurrency, panel, show, reducedMotion }}
+    >
+      {children}
+    </SessionContext.Provider>
+  );
+}
+
+export function useDemo() {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error("Missing DemoSession");
+  return { ...session, t: dictionary[session.language] };
+}
