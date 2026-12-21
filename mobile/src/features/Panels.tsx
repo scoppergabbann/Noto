@@ -11,6 +11,9 @@ import { Button, Card, TransactionRow } from "../ui/components";
 import { useDemo } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
 import { color, space, ui } from "../ui/theme";
+import { Market } from "./Market";
+import { Gold } from "./Gold";
+import { Stocks } from "./Stocks";
 import { QuickAdd, TypeGrid } from "./QuickAdd";
 import { useAccess } from "../ui/access";
 import { UnlockSheet } from "./Pin";
@@ -197,6 +200,23 @@ export function Panels() {
         <Profile />
       </Sheet>
     );
+  if (typeof panel === "object" && "market" in panel)
+    return totals ? <Market initial={panel.market} totals={totals} /> : <UnlockSheet />;
+  if (typeof panel === "object" && "gold" in panel) {
+    return totals ? (
+      <Gold key={JSON.stringify(panel)} panel={panel} totals={totals} />
+    ) : (
+      <UnlockSheet />
+    );
+  }
+  if (panel === "investment" || (typeof panel === "object" && "stock" in panel)) {
+    const value = panel === "investment" ? { stock: "record" as const, currency } : panel;
+    return totals ? (
+      <Stocks key={JSON.stringify(value)} panel={value} totals={totals} />
+    ) : (
+      <UnlockSheet />
+    );
+  }
   if (panel === "payment" || (typeof panel === "object" && "credit" in panel)) {
     const value = panel === "payment" ? { credit: "pay" as const, currency } : panel;
     return totals ? (

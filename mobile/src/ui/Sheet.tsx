@@ -23,11 +23,13 @@ export function Sheet({
   children,
   onBack,
   inline = false,
+  full = false,
 }: {
   title: string;
   children: ReactNode;
   onBack?: () => void;
   inline?: boolean;
+  full?: boolean;
 }) {
   const { t, show, reducedMotion } = useDemo();
   const insets = useSafeAreaInsets();
@@ -69,7 +71,7 @@ export function Sheet({
       <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
       <View
         testID="sheet-body"
-        style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}
+        style={[styles.sheet, full && { flex: 1 }, { paddingBottom: Math.max(insets.bottom, 12) }]}
         accessibilityViewIsModal
         onAccessibilityEscape={onBack ?? close}
       >

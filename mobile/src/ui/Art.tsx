@@ -3,6 +3,7 @@ import { color } from "./theme";
 
 const pie = "M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z";
 const paths = {
+  gold: "M3 15l3-6 10-4 5 6-3 6-10 3zM3 15l5 1 13-5M8 16v4M6 9l6 3 4-7",
   bank: "M2 9 12 3l10 6H2ZM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20",
   cashAccount: "M2 5h20v14H2zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M5 12h.1M19 12h.1",
   asset: "M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10",

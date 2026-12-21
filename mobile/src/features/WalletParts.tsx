@@ -120,12 +120,16 @@ export function Field({
   value,
   set,
   numeric = false,
+  decimal = false,
+  multiline = false,
   maxLength,
 }: {
   label: string;
   value: string;
   set: (s: string) => void;
   numeric?: boolean;
+  decimal?: boolean;
+  multiline?: boolean;
   maxLength?: number;
 }) {
   return (
@@ -137,7 +141,8 @@ export function Field({
         onChangeText={(v) => set(numeric ? v.replace(/\D/g, "") : v)}
         style={styles.input}
         maxLength={maxLength ?? (numeric ? 15 : 60)}
-        keyboardType={numeric ? "number-pad" : "default"}
+        multiline={multiline}
+        keyboardType={decimal ? "decimal-pad" : numeric ? "number-pad" : "default"}
         autoComplete="off"
         autoCorrect={false}
       />

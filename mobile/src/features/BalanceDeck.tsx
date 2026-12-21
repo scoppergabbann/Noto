@@ -95,6 +95,9 @@ export function BalanceDeck() {
                   )}
                 </View>
                 <ProtectedAmount hero light visible minor={totals?.[metric]} />
+                {metric === "netWorth" && totals?.wallet.partialValuation && (
+                  <Text style={styles.label}>{t.partialGold}</Text>
+                )}
               </View>
               <View style={[styles.footer, fontScale > 1.25 && styles.stack]}>
                 <Text style={styles.label}>{t[footer]}</Text>
@@ -135,7 +138,7 @@ export function Calculation({ metric }: { metric: Metric }) {
     metric === "cash"
       ? totals.accounts.map(({ name, balance, id }) => ({ id, label: name, value: balance }))
       : (metric === "netWorth"
-          ? (["cash", "otherAssets", "receivable", "debt"] as const)
+          ? (["cash", "otherAssets", "stock", "receivable", "debt"] as const)
           : (["cash", "protectedFunds", "reserve"] as const)
         ).map((id) => ({ id, label: t[id], value: totals[id] }));
   return (
@@ -147,6 +150,19 @@ export function Calculation({ metric }: { metric: Metric }) {
           <ProtectedAmount visible minor={value} />
         </View>
       ))}
+      {metric === "netWorth" && !!totals.wallet.gold.held.length && (
+        <>
+          <View style={styles.line}>
+            <Text style={ui.label}>{t.gold}</Text>
+            {totals.wallet.gold.missing === totals.wallet.gold.held.length ? (
+              <Text style={ui.body}>{t.goldMissing}</Text>
+            ) : (
+              <ProtectedAmount visible minor={totals.wallet.gold.pricedValue} />
+            )}
+          </View>
+          {totals.wallet.partialValuation && <Text style={ui.body}>{t.partialGold}</Text>}
+        </>
+      )}
       <View style={[styles.line, styles.total]}>
         <Text style={ui.heading}>{t[metric]}</Text>
         <ProtectedAmount visible minor={totals[metric]} />

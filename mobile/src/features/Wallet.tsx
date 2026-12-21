@@ -18,7 +18,16 @@ import { Line, useWallet, type Totals } from "./WalletParts";
 import { CreditList } from "./Credit";
 
 const tabs = ["overview", "assets", "liabilities"] as const;
-const palette = ["#764428", "#D69245", "#889969", "#AB6042", "#5B7768", "#C9A17B"];
+const palette = [
+  "#764428",
+  "#D69245",
+  "#889969",
+  "#AB6042",
+  "#5B7768",
+  "#C9A17B",
+  "#83553B",
+  "#BD8A27",
+];
 export function Wallet() {
   const { totals } = useAccess();
   return totals ? <Content totals={totals} /> : null;
@@ -38,9 +47,12 @@ function Content({ totals }: { totals: Totals }) {
     type,
     total: accounts.filter((a) => a.type === type).reduce((n, a) => n + s.balances.get(a.id)!, 0),
   }));
-  const mix = [...groups, { type: "receivable" as const, total: s.receivable }].filter(
-    (g) => g.total !== 0,
-  );
+  const mix = [
+    ...groups,
+    { type: "stock" as const, total: s.stocks.value },
+    { type: "gold" as const, total: s.gold.pricedValue },
+    { type: "receivable" as const, total: s.receivable },
+  ].filter((g) => g.total !== 0);
   const title = overview ? t.netWorth : tab === "assets" ? t.allAssets : t.allDebts;
   const budgets = book.budgets.filter(
     (b) => b.month === day.slice(0, 7) && b.currency === currency,
@@ -116,6 +128,9 @@ function Content({ totals }: { totals: Totals }) {
             <Sunrise />
           </View>
           <Text style={[ui.label, w.light]}>{title}</Text>
+          {tab !== "liabilities" && s.partialValuation && (
+            <Text style={[ui.body, w.light]}>{t.partialGold}</Text>
+          )}
           <ProtectedAmount
             visible
             hero
@@ -156,7 +171,7 @@ function Content({ totals }: { totals: Totals }) {
       {overview ? (
         <>
           <Trend book={book} day={day} currency={currency} money={money} />
-          {mix.length > 0 && (
+          {!s.partialValuation && mix.length > 0 && (
             <Card compact>
               <Text style={ui.heading}>{t.composition}</Text>
               <View style={[ui.row, compact && w.vertical]}>
@@ -243,6 +258,26 @@ function Content({ totals }: { totals: Totals }) {
                 />
               </View>
             ))}
+            <Line
+              icon="investment"
+              label={t.stock}
+              value={s.stocks.positions.length ? money(s.stocks.value) : undefined}
+              onPress={() => show({ stock: "overview", currency })}
+            />
+            {currency === "IDR" && (
+              <Line
+                icon="gold"
+                label={t.gold}
+                value={
+                  !s.gold.held.length
+                    ? undefined
+                    : s.gold.value === null
+                      ? t.goldMissing
+                      : money(s.gold.value)
+                }
+                onPress={() => show({ gold: "overview" })}
+              />
+            )}
             {!!s.receivable && (
               <Line icon="income" label={t.receivable} value={money(s.receivable)} />
             )}
@@ -310,7 +345,10 @@ function Trend({
       return new Date(instant).toISOString().slice(0, 10);
     })
       .filter((d) => d >= start)
-      .map((date) => ({ date, value: summarize(book, date, currency).netWorth }));
+      .map((date) => {
+        const result = summarize(book, date, currency);
+        return { date, value: result.netWorth, partial: result.partialValuation };
+      });
   }, [book, currency, day, range, monthly]);
   const values = series.map((v) => v.value);
   const min = Math.min(...values),
@@ -358,7 +396,9 @@ function Trend({
           ))}
         </View>
       </View>
-      {series.length < 2 ? (
+      {series.some((p) => p.partial) ? (
+        <Text style={ui.body}>{t.goldTrendGap}</Text>
+      ) : series.length < 2 ? (
         <>
           {series.length === 1 && (
             <Text style={ui.label}>{fmt.format(new Date(series[0].date))}</Text>

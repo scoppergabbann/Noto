@@ -177,7 +177,12 @@ export function CreditForm({ panel, ctx, report }: Props) {
             ["expenseNow", s.monthlyExpense, after.monthlyExpense],
           ] as const
         ).map(([k, a, b]) => (
-          <Line key={k} label={t[k]} value={change(a, b)} />
+          <Line
+            key={k}
+            label={t[k]}
+            hint={k === "netWorth" && after.partialValuation ? t.partialGold : undefined}
+            value={change(a, b)}
+          />
         ))}
         {!!after.reserveShortfall && (
           <Line label={t.gap} value={money(after.reserveShortfall)} warn />

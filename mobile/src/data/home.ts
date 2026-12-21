@@ -40,6 +40,7 @@ export function projectHome(book: Book, day: string) {
     available,
     netWorth,
     otherAssets: summary.otherAssets,
+    stock: summary.stocks.value,
     wallet: summary,
     receivable: summary.receivable,
     debt,

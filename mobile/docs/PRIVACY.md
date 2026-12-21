@@ -19,3 +19,7 @@ Aplikasi meminta pemblokiran kembali saat sakelar dimatikan, layar dikunci, peng
 - Sebelum mendukung pengguna riil, verifikasi identitas pemilik melalui layanan resmi dan faktor pemulihan independen, cabut sesi lama lalu otorisasi ulang perangkat. Pemulihan akun hanya boleh mengakses data dengan kunci pemulihan yang sah. Bila kunci hilang, pertahankan data terkunci dan jelaskan batas pemulihan. Jangan menghapus data diam-diam.
 - Gunakan kunci database acak yang dilindungi OS. Uji SQLCipher pada build native, penolakan kunci salah, perlindungan lampiran, backup dan pemulihan. Jika syarat gagal, blokir penggunaan riil.
 - Untuk input terkunci dengan database terenkripsi, hanya gunakan sesi khusus tulis yang sah atau antrean terenkripsi per pemilik dengan ID unik. Tampilkan status tertunda sampai pencatatan berhasil dan lakukan validasi sensitif setelah akses dibuka. Jika kedua mekanisme tidak tersedia, blokir penyimpanan. Tidak ada fallback plaintext.
+
+## Emas fisik dalam demo
+
+Pembacaan dan pencatatan emas melalui sesi yang sudah dibuka dengan PIN. Formulir emas hanya memakai merek yang tersedia dan bidang transaksi terstruktur. Lokasi penyimpanan, nomor sertifikat, foto, catatan bebas dan lampiran tidak diterima pada entri emas. SQLite demo belum terenkripsi. Biarkan input privat nonaktif sampai penyimpanan terenkripsi dan perlindungan lampiran diuji di Android.

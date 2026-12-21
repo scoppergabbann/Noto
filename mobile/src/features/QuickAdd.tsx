@@ -48,25 +48,14 @@ export function TypeGrid() {
 }
 
 type Props = {
-  kind: Exclude<Kind, "allocation" | "payment"> | "refund" | "reimbursement";
+  kind: Exclude<Kind, "allocation" | "payment" | "investment"> | "refund" | "reimbursement";
   source?: Transaction;
   edit?: Target;
   parent?: Transaction;
 };
 export function QuickAdd(props: Props) {
   const { kind } = props;
-  const { t, show } = useDemo();
-  if (kind === "investment")
-    return (
-      <>
-        <Button style={styles.picker} onPress={() => show("chooser")} accessibilityLabel={t.choose}>
-          <Icon name={kind} />
-          <Text style={[ui.heading, ui.grow]}>{t[kind]}</Text>
-          <Icon name="down" />
-        </Button>
-        <EmptyState icon={kind} title={t.soon} detail={t.disabled} />
-      </>
-    );
+
   return <Form {...props} kind={kind} />;
 }
 function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"] }) {

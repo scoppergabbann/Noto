@@ -18,7 +18,13 @@ export function projectActivity(snapshot: ReturnType<Ledger["snapshot"]>, day: s
   const names = new Map(book.accounts.map((a) => [a.id, a.name]));
   const purchases = new Map(book.events.filter((e) => e.kind === "purchase").map((e) => [e.id, e]));
   const rows = book.events
-    .filter((e) => isTransaction(e) || e.kind === "payment" || e.kind === "purchase")
+    .filter(
+      (e) =>
+        isTransaction(e) ||
+        e.kind === "payment" ||
+        e.kind === "purchase" ||
+        ((e.kind === "stock" || e.kind === "gold") && "account" in e),
+    )
     .filter((e) => e.date <= day)
     .reverse()
     .sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? "").localeCompare(a.time ?? ""))

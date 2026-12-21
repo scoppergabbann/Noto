@@ -14,6 +14,7 @@ import {
 import { useAccess } from "../ui/access";
 import { type WalletPanel } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
+import { decimal } from "../data/decimal";
 import { color, ui } from "../ui/theme";
 import { locale } from "../ui/copy";
 import { Button } from "../ui/components";
@@ -200,16 +201,20 @@ function AccountForm(props: Props) {
   const { panel } = props;
   const { t, book, day, accounts, id, show, money, summary: s, submit, error } = useForm(props);
   const [name, setName] = useState("");
-  const [type, setType] = useState<AccountType>("bank");
+  const [type, setType] = useState<AccountType>(panel.broker ? "rdn" : "bank");
   const [date, setDate] = useState(day);
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
   const [sign, setSign] = useState("increaseBy");
   const account = accounts.find((a) => a.id === panel.id);
   const currency = panel.currency;
-  const delta = Number(amount) * (sign === "increaseBy" ? 1 : -1);
+  const brokerUsd = panel.broker && currency === "USD";
+  let delta = 0;
   let expected: number | undefined, preview: typeof s | undefined;
   try {
+    delta =
+      (brokerUsd && amount ? decimal(amount, 2) : Number(amount)) *
+      (sign === "increaseBy" ? 1 : -1);
     if (date <= day) {
       const dated = summarize(book, date, currency);
       const opened =
@@ -246,7 +251,13 @@ function AccountForm(props: Props) {
   return (
     <Sheet
       title={account ? t.adjust : t.newAccount}
-      onBack={account ? () => show({ ...panel, wallet: "account" }) : undefined}
+      onBack={
+        account
+          ? () => show({ ...panel, wallet: "account" })
+          : panel.broker
+            ? () => show({ stock: "overview", currency })
+            : undefined
+      }
     >
       {account ? (
         <>
@@ -263,24 +274,29 @@ function AccountForm(props: Props) {
       ) : (
         <>
           <Field label={t.name} value={name} set={setName} />
-          <Choice
-            label={t.accountType}
-            options={accountTypes.map((k) => [k, t[k]])}
-            value={type}
-            select={(k) => setType(k as AccountType)}
-          />
+          {panel.broker ? (
+            <Text style={ui.label}>{t.broker}</Text>
+          ) : (
+            <Choice
+              label={t.accountType}
+              options={accountTypes.map((k) => [k, t[k]])}
+              value={type}
+              select={(k) => setType(k as AccountType)}
+            />
+          )}
           {asset && <Text style={ui.body}>{t.assetNote}</Text>}
           {type === "rdn" && <Text style={ui.body}>{t.rdnNote}</Text>}
         </>
       )}
       <Field label={t.dateHint} value={date} set={setDate} />
       <Field
-        numeric
+        numeric={!brokerUsd}
+        decimal={brokerUsd}
         label={(account ? t.difference : t.opening) + " · " + currency}
         value={amount}
         set={setAmount}
       />
-      <Text style={ui.body}>{t.minorHint}</Text>
+      <Text style={ui.body}>{brokerUsd ? t.usdInput : t.minorHint}</Text>
       {account && <Field label={t.reason} value={reason} set={setReason} />}
       {expected === undefined && <Text style={styles.warn}>{t.checkWallet}</Text>}
       {expected !== undefined && preview && (
@@ -293,7 +309,11 @@ function AccountForm(props: Props) {
           )}
           <Text style={ui.heading}>{t.impact}</Text>
           {!asset && <Line label={t.cash} value={money(preview.cash)} />}
-          <Line label={t.netWorth} value={money(preview.netWorth)} />
+          <Line
+            label={t.netWorth}
+            hint={preview.partialValuation ? t.partialGold : undefined}
+            value={money(preview.netWorth)}
+          />
           {!asset && (
             <Line
               label={t.available}

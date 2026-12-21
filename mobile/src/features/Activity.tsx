@@ -18,6 +18,8 @@ const kinds = [
   "reimbursement",
   "purchase",
   "payment",
+  "stock",
+  "gold",
 ] as const;
 const labels = [...budgetCategories, ...categories.income];
 export function categoryOf(e: Transaction) {
@@ -32,6 +34,7 @@ export function categoryOf(e: Transaction) {
   return labels.find((c) => c === category);
 }
 export function symbol(e: Transaction) {
+  if (e.kind === "stock" || e.kind === "gold") return "investment";
   if (e.kind === "purchase") return "payment";
   const category = categoryOf(e);
   return (
@@ -41,6 +44,7 @@ export function symbol(e: Transaction) {
   );
 }
 export function sign(e: Transaction) {
+  if (e.kind === "stock" || e.kind === "gold") return e.action === "buy" ? "−" : "+";
   if (e.kind === "payment") return "−";
   if (e.kind === "purchase") return "";
   return e.kind === "transfer" ? "" : e.kind === "expense" ? "−" : "+";
@@ -76,13 +80,17 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
       testID={recent ? "recent-row" : "activity-row"}
       style={styles.entry}
       onPress={() =>
-        e.kind === "payment" || e.kind === "purchase"
-          ? show({
-              credit: "detail",
-              currency: e.currency,
-              id: e.kind === "payment" ? e.reference : e.id,
-            })
-          : show({ action: "receipt", id: e.id, version: row.version })
+        e.kind === "gold"
+          ? show({ gold: "detail", id: e.action === "sell" ? e.reference : e.id })
+          : e.kind === "stock"
+            ? show({ stock: "detail", ticker: e.ticker, currency: e.currency })
+            : e.kind === "payment" || e.kind === "purchase"
+              ? show({
+                  credit: "detail",
+                  currency: e.currency,
+                  id: e.kind === "payment" ? e.reference : e.id,
+                })
+              : show({ action: "receipt", id: e.id, version: row.version })
       }
     >
       <View style={[styles.icon, recent && styles.smallIcon]}>
@@ -91,7 +99,13 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
       <View style={[ui.row, ui.grow, stack && styles.column]}>
         <View style={stack ? styles.shrink : ui.grow}>
           <Text style={ui.label}>
-            {e.kind === "payment" ? t.debtPayment : e.merchant || t[categoryOf(e) ?? e.kind]}
+            {e.kind === "gold"
+              ? t[e.action] + " · " + t.gold
+              : e.kind === "stock"
+                ? t[e.action] + " · " + e.ticker
+                : e.kind === "payment"
+                  ? t.debtPayment
+                  : e.merchant || t[categoryOf(e) ?? e.kind]}
           </Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
         </View>
@@ -228,6 +242,10 @@ function Journal({
       e.tags,
       e.merchant,
       e.kind === "payment" ? t.debtPayment : null,
+      e.kind === "gold"
+        ? [t[e.action], e.action === "buy" ? e.brand : e.reference].join(" ")
+        : null,
+      e.kind === "stock" ? [e.ticker, e.exchange, t[e.action]].join(" ") : null,
       t[e.kind],
       row.account,
       row.destination,

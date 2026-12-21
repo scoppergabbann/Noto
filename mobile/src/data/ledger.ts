@@ -11,11 +11,15 @@ import {
   type Budget,
   type Currency,
   type CreditEntry,
+  type StockEntry,
+  type GoldEntry,
   type Entry,
   type Fund,
 } from "../../../shared/finance";
 import { demoBook, demoActivity, demoOwner as demoPrefix } from "./demo";
 import { atomic, migrate, type Database } from "./schema";
+import { previewGold } from "./gold";
+import { previewStock } from "./stocks";
 import { previewCredit } from "./credit";
 
 type State = "posted" | "reversed";
@@ -382,6 +386,14 @@ export class Ledger {
     canonical(event);
     return this.append(event.id, expectedVersion, "posted", event);
   }
+  gold(event: GoldEntry, today: string) {
+    canonical(event);
+    return this.append(event.id, 0, "posted", event, (book) => previewGold(book, event, today));
+  }
+  stock(event: StockEntry, today: string) {
+    canonical(event);
+    return this.append(event.id, 0, "posted", event, (book) => previewStock(book, event, today));
+  }
   credit(event: CreditEntry, today: string) {
     canonical(event);
     return this.append(event.id, 0, "posted", event, (book) => previewCredit(book, event, today));
@@ -429,6 +441,7 @@ export class Ledger {
 }
 
 function clearDemo(db: Database, owner: string) {
+  db.runSync("DELETE FROM market_feed WHERE owner=?", owner);
   db.runSync("DELETE FROM shortcuts WHERE owner=?", owner);
   db.runSync("DELETE FROM journal WHERE owner=?", owner);
   db.runSync("DELETE FROM budgets WHERE owner=?", owner);

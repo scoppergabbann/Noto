@@ -14,7 +14,7 @@ type State =
   | { view: "home"; device: LocalAccess; profile: Profile; totals: Access["totals"] };
 
 export function Gate({ children }: { children: ReactNode }) {
-  const { t, show, setCurrency } = useDemo();
+  const { t, show, setCurrency, panel } = useDemo();
   const [state, setState] = useState<State>({ view: "boot" });
   const [retry, setRetry] = useState(0);
   const deviceRef = useRef<LocalAccess | null>(null);
@@ -81,6 +81,15 @@ export function Gate({ children }: { children: ReactNode }) {
     };
   }, [retry, show, blockCapture]);
 
+  // Foreground transitions re-lock the profile. Check the cache only after unlocking.
+  const unlocked = state.view === "home" && state.totals ? state.device : null;
+  useEffect(() => {
+    if (unlocked)
+      void unlocked.refreshPrices().catch(() => {
+        /* Price failures must not prevent offline bookkeeping. */
+      });
+  }, [unlocked]);
+
   if (!__DEV__ || state.view === "failed" || state.view === "readError")
     return (
       <View style={[ui.grow, ui.center, { padding: space.page }]}>
@@ -144,8 +153,19 @@ export function Gate({ children }: { children: ReactNode }) {
   }
   const access: Access = {
     capture,
+    refreshPrices: (force, feed) => device.refreshPrices(force, feed),
+    marketState: () => device.marketState(),
+    applyPrice(price) {
+      device.applyPrice(price);
+      reload();
+    },
+    setRate(date, rate) {
+      device.setRate(date, rate);
+      reload();
+    },
     refresh() {
       if (!totals) return;
+      void device.refreshPrices(true).catch(() => {});
       try {
         setState({ view: "home", device, profile, totals: device.summary() });
       } catch {
@@ -195,7 +215,30 @@ export function Gate({ children }: { children: ReactNode }) {
     },
     wallet(command) {
       device.wallet(command);
-      if (reload()) show(null);
+      if (reload())
+        show(
+          panel &&
+            typeof panel === "object" &&
+            "wallet" in panel &&
+            panel.broker &&
+            command.action === "open" &&
+            command.type === "rdn"
+            ? { stock: "overview", currency: command.currency }
+            : null,
+        );
+    },
+    gold(entry) {
+      device.gold(entry);
+      if (reload())
+        show(
+          entry.action === "sell" || entry.action === "buy"
+            ? { gold: "detail", id: entry.action === "buy" ? entry.id : entry.reference }
+            : { gold: "overview" },
+        );
+    },
+    stock(entry) {
+      device.stock(entry);
+      if (reload()) show({ stock: "detail", currency: entry.currency, ticker: entry.ticker });
     },
     credit(entry) {
       device.credit(entry);

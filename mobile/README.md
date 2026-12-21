@@ -1,8 +1,8 @@
 # Noto Demo untuk Android
 
-Phase 08 menambahkan kartu kredit, cicilan, cadangan dan pembayaran. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
+Phase 11 menambahkan cache harga simulasi dan kurs manual USD/IDR. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
 
-Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi dan pembayaran utang tersedia. Investasi belum bisa disimpan. Ketuk avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen. Saldo Beranda hanya menjumlahkan rekening IDR.
+Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi, saham, emas fisik dan pembayaran utang tersedia. Ketuk avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen pada formulir rekening biasa, atau dalam dolar pada formulir Saham dan penambahan broker dari Saham. Saldo Beranda hanya menjumlahkan rekening IDR.
 
 ## Membuka layar di HP
 
@@ -22,6 +22,31 @@ Jika ikon roda gigi Expo Go menutupi avatar N, ketuk roda gigi, matikan **Tools 
 1. Buka profil uji dengan PIN, ketuk avatar **N** di Beranda, lalu aktifkan **Izinkan screenshot** atau **Allow screenshots**. Tunggu status **Aktif** atau **On**. Tutup panel dan ulangi langkah yang memicu bug.
 2. Ambil screenshot dengan kontrol Android. Selama izin aktif, perekaman layar juga dapat menangkap saldo dan riwayat. Periksa gambar sebelum membagikannya. Hindari PIN dan informasi pribadi.
 3. Matikan sakelar di Profil. Coba lagi untuk memeriksa bahwa screenshot diblokir. Ulangi setelah mengunci Noto dan setelah berganti aplikasi. Izin tidak disimpan. Kebijakan perangkat kantor bisa tetap melarang screenshot.
+
+## Mencoba harga pasar di Phase 11
+
+1. Buka PIN demo dan pilih **Beranda → Investasi → Harga pasar**. Dalam bahasa Inggris, pilih **Home → Investments → Market prices**. Menu yang sama tersedia di Saham dan Emas fisik.
+2. Pilih **IDX**, **US**, **Emas** atau **USD/IDR**. Lihat harga yang dipakai, waktu harga simulasi, waktu pengambilan dan jumlah pemeriksaan hari ini. Saat awal sesi, cache diperiksa otomatis. Jeda minimal satu menit berlaku juga untuk tombol **Perbarui harga**. Tarik Beranda untuk memeriksa semua sumber.
+3. Tambah saham pantauan IDX `SYNT` atau emas Antam 1 gram tanpa harga manual. Buka sumber yang sesuai. Bandingkan nilai lama dan harga demo, ketuk **Tinjau harga demo**, lalu **Pakai harga demo**. Perubahan hanya berlaku untuk produk itu. Untuk mencoba kurs tanpa saham, buka **USD/IDR → Kurs manual** dan isi `16000,50`.
+4. Setelah harga manual tersimpan, pembaruan cache tidak menimpanya. Simbol atau berat di luar katalog memerlukan input manual. Angka demo bersifat tetap, sehingga waktu pengambilan dapat berubah tanpa perubahan nominal.
+
+Lihat [sumber, pembatasan, dan evaluasi dokumentasi penyedia](docs/MARKET.md). Versi skema SQLite kini 5. Gunakan profil uji terpisah untuk membandingkan versi aplikasi yang lebih lama.
+
+## Mencoba emas fisik di Phase 10
+
+1. Buka PIN demo. Pilih **Dompet → Aset → Emas fisik** dalam IDR, atau ketuk **Emas fisik** di Beranda. Tahan **+ → Investasi → Emas · IDR** untuk langsung mencatat satu pembelian.
+2. Pilih **Tambah keping**, merek Antam, berat `1` gram, harga `990000`, biaya `10000` dan rekening kas yang cukup. Tinjau dampak lalu simpan. Catat keping kedua dengan merek, berat dan biaya yang sama, tetapi harga `1090000`. Tab **Keping** menampilkan dua ID dan dua harga perolehan. Sebelum harga buyback dicatat, berat dan biaya tetap terlihat. Total kekayaan bersih diberi tanda nilai sebagian.
+3. Di ringkasan atau detail keping, pilih **Catat harga buyback → Per keping** dan isi `950000`. Kedua keping bernilai Rp1.900.000 secara keseluruhan. Catat harga bertanggal lain untuk melihat tren. Untuk produk 0,5 gram, harga per gram Rp1.900.000 setara dengan harga per keping Rp950.000.
+4. Buka keping dengan harga perolehan Rp1.100.000. Pilih **Jual keping ini**, masukkan harga jual `1200000` dan biaya `5000`. Laba Rp95.000, hasil bersih Rp1.195.000 dan tersisa satu keping bermodal Rp1.000.000. Coba buka transaksi dari Aktivitas. Tidak ada tombol jual pada keping yang sudah terjual.
+5. Ketuk **Target berat** dan isi `10` gram. Progres sekarang 10%. Kunci ulang saldo untuk memeriksa bahwa seluruh detail emas menghilang. Data lokasi dan sertifikat tidak dapat dimasukkan.
+
+## Mencoba saham di Phase 09
+
+1. Buka PIN. Pilih **Dompet → Aset → Saham** atau bagian **Investasi** di Beranda. Tahan **+ → Investasi** untuk langsung mencatat. Pilih **US · USD** lalu **Tambah rekening broker**. Gunakan nama contoh dan saldo awal `50` dolar. Gunakan satu RDN per broker dan mata uang. RDN masuk saldo kas satu kali.
+2. Ketuk **Tambah catatan → Beli**. Isikan kode contoh `SYNT`, jumlah `2`, harga per saham `10` dan kurs `15000`. Kosongkan biaya dan pajak. Ketuk **Tinjau dampak → Simpan catatan**. RDN kini US$30, saham US$20. Tidak ada pesanan yang dikirim.
+3. Di detail, pilih **Tambah catatan → Jual**, masukkan `1` lembar seharga `12` dan kurs yang sama. RDN menjadi US$42. Sisa satu saham bernilai US$12, masing-masing laba terealisasi dan belum terealisasi US$2. Ketuk transaksi di Aktivitas untuk membuka kembali detailnya. Di **Harga manual**, coba harga `12` dan kurs `16000`. Dampak kurs untuk sisa posisi menjadi Rp10.000. Beranda tetap hanya menjumlahkan IDR.
+4. Coba **Dividen**, **Pemecahan saham**, **Jurnal** atau **Pantau saham** untuk sektor dan target. Untuk menguji pembanding dengan data sintetis, gunakan saham pantauan lain. Isi harga manual beserta nilai indeks pada dua tanggal berbeda, misalnya 24 dan 31 Januari 2027 pada profil demo. Pilih **7H**. Tanggal akhir mengikuti harga terakhir. Jika data awal atau akhir tidak berpasangan, grafik tidak mengarang imbal hasil.
+5. Untuk IDX, buat RDN IDR terpisah. Satu lot setara 100 lembar. Transaksi juga menerima lembar utuh. Coba membeli satu lot seharga Rp1.000 per lembar dengan saldo Rp500.000. Saldo RDN menjadi Rp400.000 tanpa biaya. Menjual dua lot dari posisi ini harus ditolak.
 
 ## Mencoba kartu dan cicilan di Phase 08
 
@@ -61,7 +86,7 @@ Lampiran privat belum tersedia. SQLite lokal diperbarui ke versi 3 untuk favorit
 1. Geser kartu ke kiri atau kanan, atau ketuk salah satu dari tiga indikator. Urutannya Saldo Kas, Kekayaan Bersih dan Tersedia untuk Belanja. Periksa juga saat terkunci.
 2. Ketuk mata dan masukkan PIN. Ketuk ikon informasi pada kartu untuk melihat rinciannya. Pada profil demo baru, saldo kas Rp28 juta, kekayaan bersih Rp26 juta, tersedia Rp8 juta dan bebas Rp3 juta. Perhitungan tersedia masih memakai kebijakan C sementara.
 3. Simpan pengeluaran IDR kategori Makan. Periksa perubahan saldo, anggaran dan aktivitas terakhir. Hanya beban kategori yang punya anggaran yang masuk ke grafik. Tarik Home ke bawah atau ketuk ikon muat ulang untuk membaca ulang SQLite saat terbuka.
-4. Gulir sampai bagian investasi. Dana yang disisihkan tetap bagian dari kas. Nilai portofolio belum tersedia. Kunci kembali dan periksa bahwa nominal, grafik, tanggal tagihan dan riwayat hilang.
+4. Gulir sampai bagian investasi. Dana yang disisihkan tetap bagian dari kas. Ketuk **Saham** untuk melihat posisi yang sudah dicatat. Kunci kembali dan periksa bahwa nominal, grafik, tanggal tagihan dan riwayat hilang.
 
 Contoh aktivitas dan tanggal tagihan ditambahkan hanya saat membuat profil Explore Demo baru. Profil yang sudah ada tetap memakai catatan sebelumnya tanpa pengisian ulang. Jika belum ada tanggal jatuh tempo, Home menyatakannya. Start Fresh menampilkan keadaan kosong.
 

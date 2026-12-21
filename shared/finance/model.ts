@@ -42,7 +42,32 @@ export type Credit = {
 );
 export type Split = { category: string; amount: number };
 
+export type Exchange = "IDX" | "US";
+type Settlement = { account: string; fee: number; tax: number; fx: number };
+export type DemoPrice = { demoAt: number; fetchedAt: number };
+type StockOperation = { kind: "stock"; exchange: Exchange; ticker: string } & (
+  | (Settlement & { action: "buy" | "sell"; units: number; price: number })
+  | (Settlement & { action: "dividend"; gross: number })
+  | { action: "quote"; price: number; fx: number; indexPoints?: number }
+  | ({ action: "quote"; price: number; indexPoints?: never } & DemoPrice)
+  | { action: "split"; factor: number }
+  | { action: "watch"; watched: boolean; sector: string; target?: number }
+  | { action: "journal"; note: string }
+);
+
+export const goldBrands = ["Antam", "UBS", "Galeri24", "Hartadinata"] as const;
+export type GoldProduct = { brand: (typeof goldBrands)[number]; weightMg: number };
+type GoldOperation = { kind: "gold"; currency: "IDR" } & (
+  | ({ action: "buy"; account: string; price: number; fee: number } & GoldProduct)
+  | { action: "sell"; account: string; reference: string; price: number; fee: number }
+  | ({ action: "quote"; basis: "gram" | "piece"; price: number } & GoldProduct & Partial<DemoPrice>)
+  | { action: "goal"; targetMg: number }
+);
+
 type Operation =
+  | ({ kind: "rate"; currency: "USD"; rate: number } & Partial<DemoPrice>)
+  | GoldOperation
+  | StockOperation
   | { kind: "opening"; account: string }
   | { kind: "income"; account: string; category?: string }
   | { kind: "adjustment"; account: string; reason: string }
@@ -75,6 +100,18 @@ export type Entry = {
   time?: string;
 } & Operation;
 
+export type RateEntry = Extract<Entry, { kind: "rate" }>;
+export function validateObservation(e: Partial<DemoPrice> & { date: string }) {
+  if (e.demoAt === undefined && e.fetchedAt === undefined) return;
+  check(
+    money(e.demoAt!) > 0 &&
+      money(e.fetchedAt!) > 0 &&
+      bookingDay(new Date(e.demoAt!).toISOString()) === e.date,
+    "Invalid price timestamp",
+  );
+}
+export type GoldEntry = Extract<Entry, { kind: "gold" }>;
+export type StockEntry = Extract<Entry, { kind: "stock" }>;
 export type CreditEntry = Extract<Entry, { kind: "payment" | "purchase" }>;
 
 export type Book = { accounts: Account[]; events: Entry[]; budgets: Budget[] };

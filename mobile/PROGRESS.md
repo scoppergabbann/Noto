@@ -212,3 +212,71 @@ Pemilik mengonfirmasi screenshot sudah bekerja di Android dan menyetujui perbaik
 Dari `mobile/`, `npm.cmd test -- --no-verbose --silent` lulus 71/71, termasuk navigasi tagihan dalam bahasa Indonesia dengan teks besar dan perlindungan nominal. Tes startup sempat melewati 5 detik saat pemeriksaan lain berjalan bersamaan, lalu lulus pada pengulangan terpisah dengan batas waktu yang sama. Typecheck dan lint lulus. Ekspor Android dev dan Hermes rilis berhasil. Penanda basis data demo tidak ditemukan pada bundel rilis. Baseline web terpisah lulus 54/54 dengan 23 peringatan lint lama.
 
 Simulasi React Native Web menguji lebar 360, 384 dan 412, bahasa Indonesia dan Inggris, teks hingga 200%, nama panjang serta beberapa kartu. Tampilan Android fisik setelah revisi ini masih perlu diperiksa. Tekan `r` di Metro yang aktif atau jalankan `npm.cmd start -- --go --clear` dari `mobile/`. Buka PIN demo, bandingkan ketiga tab Dompet dan geser kartu Beranda. Coba buka tagihan dari Beranda, sembunyikan saldo dan periksa kembali saat ukuran teks diperbesar. Phase 09 belum dimulai.
+
+## Phase 09 — Saham IDX dan AS
+
+Pemilik menyetujui fase berikutnya setelah Phase 08.1 di `e762f70`. Perubahan lokal terbatas pada `mobile/` dan `shared/finance/`. Acuan desain `visuals/stocks.png`, panduan desain dan privasi proyek, empat panduan anti-slop dan `noto-financial-engine` digunakan. Tanpa dependensi baru, perubahan web, layanan harga, koneksi broker atau Supabase.
+
+- `shared/finance/model.ts`, `stocks.ts`, `summary.ts` dan ekspor modul menambahkan posisi per pasar, kode dan RDN, rata-rata modal, transaksi pecahan, dividen, biaya, pajak, split maju, valuasi harga terakhir dan pemisahan laba harga dari dampak kurs. Aturan dan pembulatan ada di `docs/FINANCE.md`. Saldo RDN tetap masuk kas sekali. Dana investasi yang dialokasikan tetap terpisah.
+- `src/data/stocks.ts`, ledger, access dan proyeksi Home serta Activity memakai jurnal SQLite berversi yang sudah ada. Entri baru hanya dapat dibuat setelah PIN. Satu operasi divalidasi dan disimpan atomik dengan ID yang sama pada retry. Aplikasi versi lama tidak mengenal jenis entri saham. Gunakan profil uji terpisah bila membandingkan versi.
+- `Stocks.tsx`, `StockForm.tsx`, panel, komponen pendukung, salinan dua bahasa dan navigasi Beranda, Dompet, Aktivitas serta Quick Add menampilkan rincian saham, pantauan, sektor, target, jurnal dan riwayat. Pembanding adalah perubahan harga saham individual terhadap IHSG atau S&P 500 pada tanggal berpasangan. Data yang kosong ditandai. Formulir saham dan saldo awal dari menu broker AS memakai dolar, formulir rekening umum tetap memakai sen.
+- Sebelum implementasi, kasus beli gagal dengan `Unknown event type`. Sesudah implementasi, saldo awal US$50, beli dua pada US$10 dan jual satu pada US$12 menghasilkan kas US$42, saham US$12, kekayaan bersih US$54 dan arus investasi bersih −US$8, sesuai harapan. Belanja, beban, cadangan dan utang tetap nol. Tes mencakup dua broker, biaya, sisa pembulatan, kurs, lot, dividen, split, periode berbeda, rollback, retry, penolakan jual berlebih dan akhiran .JK untuk pasar AS. Dua alur UI menguji RDN IDR, pecahan AS, pantauan, penguncian dan harga manual.
+
+Verifikasi PowerShell dari `mobile/` lulus dengan perintah berikut.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --silent --no-verbose
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase09-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase09-release
+```
+
+Lima suite Jest lulus 80/80. Ekspor pengembangan dan Hermes rilis berhasil. Penanda basis data demo hanya ditemukan di bundel pengembangan. Pada salinan web terisolasi dengan modul bersama terbaru, `npm.cmd run typecheck -- --incremental false`, `npm.cmd run lint` dan `npm.cmd test` menghasilkan 54/54 tes lulus, 0 kesalahan dan 23 peringatan lint lama. Simulasi React Native Web memeriksa lima tampilan saham pada lebar 360, 384 dan 412, bahasa Indonesia dan Inggris serta teks hingga 200%.
+
+Belum diuji pada Android fisik. Tekan `r` di Metro atau jalankan `npm.cmd start -- --go --clear` dari `mobile/`. Buka PIN dan ikuti bagian Phase 09 di README. Gunakan data fiktif. Satu RDN mewakili satu rekening broker, settlement dianggap terjadi pada tanggal transaksi, harga dan kurs dimasukkan manual. Belum mendukung reverse split atau koreksi transaksi saham melalui UI. Tidak ada eksekusi perdagangan, commit atau push. Phase 10 menunggu persetujuan pemilik.
+
+## Phase 10 — Emas fisik
+
+Pemilik meminta lanjut setelah Phase 09. Perubahan lokal saham dipertahankan di branch `mobile-development`. Dibandingkan keadaan lokal setelah Phase 09, ada 35 berkas berubah atau baru di `mobile/` dan `shared/finance/`, termasuk catatan ini. Tanpa migrasi SQLite, paket baru, akses Supabase, publikasi, commit atau push. Acuan `visuals/gold.png`, panduan desain proyek, empat panduan anti-slop dan `noto-financial-engine`.
+
+- `shared/finance/gold.ts`, model, summary dan ekspor menambahkan perhitungan per keping, ringkasan per merek, buyback bertanggal, laba rugi dan target gram. Ketentuan ada di `docs/FINANCE.md`. Modal dan berat dipertahankan ketika harga belum tersedia. Total aset parsial diberi keterangan dan tren kekayaan bersih untuk periode yang tidak lengkap ditahan.
+- Ledger, akses dan proyeksi Aktivitas menyimpan ID pembelian dan referensi penjualan dalam jurnal atomik pemilik. `src/data/decimal.ts` memisahkan parser angka yang dipakai emas dan saham. `Gold.tsx`, `GoldForm.tsx`, `GoldBars.tsx` dan komponen pendukung menghubungkan detail, daftar keping, grafik, peninjauan dan penjualan ke Beranda, Dompet, Aktivitas dan Quick Add. Ilustrasi berupa SVG lokal. Bahasa Indonesia dan Inggris tersedia.
+- Dua kasus awal gagal dengan `Unknown event type` sebelum implementasi. Dalam pengujian kas awal Rp5 juta, perolehan Rp1 juta dan buyback Rp950.000 menghasilkan kas Rp4 juta, kekayaan Rp4.950.000 dan arus investasi −Rp1 juta. Konsumsi, beban, utang dan cadangan tetap nol. Untuk dua keping identik bermodal Rp1 juta dan Rp1,1 juta, penjualan keping kedua dengan hasil bersih Rp1.195.000 menghasilkan laba Rp95.000 dan sisa modal Rp1 juta. Tes juga memeriksa harga kosong, merek dan berat yang berbeda, basis per gram atau per keping, pembulatan, target, kepemilikan antarprofil, lintas bulan, rollback, retry, pembalikan, jual ganda dan penutupan akses saat dikunci.
+
+Dari `mobile/`, perintah PowerShell berikut lulus.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --silent --no-verbose
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase10-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase10-release
+```
+
+Enam suite Jest lulus 88/88 termasuk delapan tes emas. Ekspor pengembangan dan Hermes rilis berhasil. Penanda SQLite demo tidak ditemukan di bundel rilis. Salinan web terisolasi dengan modul bersama terbaru lulus typecheck dan 54/54 tes dengan 23 peringatan lint lama, 0 kesalahan. `git diff --check` bersih. Simulasi React Native Web mencakup lima layar, lebar 360, 384 dan 412, dua bahasa serta skala teks sampai 200%. Nominal ringkasan diperbaiki setelah terlihat terpotong pada skala terbesar.
+
+Android fisik belum diuji. Tekan `r` di Metro aktif atau jalankan `npm.cmd start -- --go --clear` dari `mobile/`. Ikuti skenario dua keping di README melalui **Dompet → Aset → Emas fisik**. Gunakan data sintetis. Fase ini memakai IDR, empat pilihan merek, berat sampai tiga desimal dan harga manual. Lokasi dan sertifikat dinonaktifkan karena penyimpanan lokal belum terenkripsi. Phase 11 belum dimulai.
+
+## Phase 11 — Harga pasar dan kurs
+
+Setelah persetujuan pemilik, perubahan lokal Phase 09 dan 10 dipertahankan pada branch `mobile-development`. Perbandingan dengan awal Phase 11 mencakup 25 berkas baru atau berubah di `mobile/` dan `shared/finance/`. Tidak ada perubahan web, layanan eksternal di aplikasi, token, Supabase, paket berbayar, commit, push atau publikasi. Dokumentasi kandidat Zapi, Twelve Data dan Frankfurter diperiksa melalui web. Ringkasan lisensi, cakupan, kuota, keterlambatan dan privasi beserta tautan resmi ada di [docs/MARKET.md](docs/MARKET.md).
+
+- `data/market.ts`, schema, ledger dan access menambahkan empat adapter sintetis, SQLite versi 5 per profil, pembatasan frekuensi dan anggaran, deduplikasi, timeout, backoff serta pembatalan saat terkunci. Input adapter hanya hari pembukuan dan sinyal pembatalan.
+- `data/valuation.ts`, `shared/finance/`, `features/Market.tsx`, gerbang akses, panel, Beranda, Saham, Emas dan salinan EN/ID memisahkan harga cache dari nilai aktif. Harga simulasi membutuhkan konfirmasi, harga manual dipertahankan. Waktu sumber simulasi mengikuti kalender buku, waktu pengambilan mengikuti perangkat.
+- Tes awal gagal karena adapter belum tersedia. Tes berikutnya memperlihatkan kurs manual masih dapat tergantikan karena validasi membaca buku IDR. Pemeriksaan diperbaiki ke buku USD. Hasil uji 100 saham IDX dengan harga baru Rp1.250 memberi nilai Rp125.000, kas tetap Rp400.000 dan arus kas tetap −Rp100.000. Pada posisi USD senilai US$48, perubahan kurs dari Rp16.100 menjadi Rp16.000 memberi nilai Rp768.000 tanpa mengubah unit.
+- Pengujian mencakup mock offline, lambat, kuota, parsial, denominasi dan simbol salah, tanggal lama dan mendatang, nilai nol, migrasi v4, reset, akses terkunci, permintaan bersamaan, harga manual dan kurs. Panduan `noto-financial-engine` dan empat panduan desain proyek digunakan.
+
+Verifikasi dari `mobile/` dengan PowerShell selesai.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --silent --no-verbose
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase11-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase11-release
+```
+
+Tujuh suite lulus 98/98. Typecheck dan lint mobile bersih. Kedua ekspor berhasil, nama tabel cache dan penanda SQLite demo tidak ditemukan di bundel rilis. Web terisolasi dengan modul bersama terbaru lulus typecheck dan 54/54 tes, 0 kesalahan serta 23 peringatan lint lama. Simulasi React Native Web memeriksa lima tampilan pada lebar 360, 384 dan 412, dua bahasa dan skala teks hingga 200%. Android fisik dan layanan harga langsung belum diuji.
+
+Tekan `r` pada Metro aktif atau jalankan `npm.cmd start -- --go --clear` dari `mobile/`. Buka PIN, pilih **Beranda → Investasi → Harga pasar** dan ikuti README. Katalog sintetis terbatas, pembaruan tidak mengambil data pasar nyata. Phase 12 belum dimulai.

@@ -8,10 +8,14 @@ import {
   key,
   type Currency,
   type CreditEntry,
+  type StockEntry,
+  type GoldEntry,
   type Fund,
   type Split,
 } from "../../../shared/finance";
 import { projectActivity, isTransaction, type Target, type Transaction } from "./activity";
+import { MarketService, type Feed, type Price } from "./market";
+import { manualRate, acceptedPrice } from "./valuation";
 import { projectHome } from "./home";
 import { demoOwner } from "./demo";
 import { Ledger, prepareDemo, eraseDemo, type WalletCommand } from "./ledger";
@@ -61,6 +65,7 @@ function matches(proof: Proof, pin: string) {
 // Only the synthetic development adapter uses this class. No unlock flag is persisted.
 export class LocalAccess {
   private granted: string | null = null;
+  private market?: MarketService;
   constructor(
     private db: Database,
     private store: Storage,
@@ -97,6 +102,8 @@ export class LocalAccess {
     return { profile, record, owner };
   }
   lock() {
+    this.market?.stop();
+    this.market = undefined;
     this.granted = null;
   }
   existing() {
@@ -200,6 +207,39 @@ export class LocalAccess {
   }
   wallet(command: WalletCommand) {
     this.authorized().wallet(command, this.today());
+  }
+  private prices() {
+    const { owner } = this.context();
+    check(this.granted === owner, "Locked");
+    return (this.market ??= new MarketService(this.db, owner, this.now, () => this.today()));
+  }
+  refreshPrices(force = false, feed?: Feed) {
+    return this.prices().refresh(force, feed);
+  }
+  marketState() {
+    return this.prices().read();
+  }
+  applyPrice(p: Price) {
+    const ledger = this.authorized();
+    const verified = this.marketState()[p.feed].prices.find(
+      (q) =>
+        q.symbol === p.symbol &&
+        p.sourceAt === q.sourceAt &&
+        p.fetchedAt === q.fetchedAt &&
+        p.value === q.value,
+    );
+    check(verified, "Outdated price");
+    const entry = acceptedPrice(ledger.read(), this.today(), verified, this.newId());
+    ledger.post(entry);
+  }
+  setRate(date: string, rate: number) {
+    this.authorized().post(manualRate(this.today(), date, rate, this.newId()));
+  }
+  gold(event: GoldEntry) {
+    this.authorized().gold(event, this.today());
+  }
+  stock(event: StockEntry) {
+    this.authorized().stock(event, this.today());
   }
   credit(event: CreditEntry) {
     this.authorized().credit(event, this.today());

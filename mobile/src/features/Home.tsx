@@ -166,20 +166,47 @@ function Activity() {
 
 function Investments() {
   const { totals } = useAccess();
-  const { t } = useDemo();
+  const { t, show } = useDemo();
   return (
     <Card compact>
       <View style={ui.row}>
         <Icon name="investment" tint={color.action} />
         <Text style={[ui.heading, ui.grow]}>{t.investments}</Text>
+        {totals && (
+          <Button onPress={() => show({ market: "IDX" })}>
+            <Text style={ui.link}>{t.marketPrices}</Text>
+          </Button>
+        )}
       </View>
+      {totals && (
+        <Button style={styles.between} onPress={() => show({ gold: "overview" })}>
+          <Text style={ui.link}>{t.gold}</Text>
+          {totals.wallet.gold.held.length > 0 &&
+            (totals.wallet.gold.value === null ? (
+              <Text style={[ui.body, ui.grow]}>{t.goldMissing}</Text>
+            ) : (
+              <ProtectedAmount visible minor={totals.wallet.gold.value} />
+            ))}
+          <Icon name="next" size={16} />
+        </Button>
+      )}
       {totals && totals.investmentAllocation !== null && (
         <View style={styles.between}>
           <Text style={ui.body}>{t.setAside}</Text>
           <ProtectedAmount visible minor={totals.investmentAllocation} />
         </View>
       )}
-      <Text style={ui.body}>{totals ? t.noPortfolio : t.privateSection}</Text>
+      {totals ? (
+        <Button style={styles.between} onPress={() => show({ stock: "overview", currency: "IDR" })}>
+          <Text style={ui.link}>{t.stock}</Text>
+          {totals.wallet.stocks.positions.length > 0 && (
+            <ProtectedAmount visible minor={totals.stock} />
+          )}
+          <Icon name="next" size={16} />
+        </Button>
+      ) : (
+        <Text style={ui.body}>{t.privateSection}</Text>
+      )}
     </Card>
   );
 }

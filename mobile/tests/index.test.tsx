@@ -759,3 +759,185 @@ it("responds to reduced motion, the keyboard and app backgrounding", async () =>
   );
   expect(screen.queryByLabelText("Note")).toBeNull();
 });
+
+it("records an IDX lot from Quick Add, shows it in Wallet and hides stocks after locking", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  const fill = async (label: string, value: string) =>
+    fireEvent.changeText(screen.getByLabelText(label), value);
+  await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
+  await tap("Investment");
+  await tap("Add broker account");
+  await fill("Name", "Demo broker");
+  await fill("Opening balance · IDR", "500000");
+  await fireEvent.press(screen.getByRole("button", { name: "Add account" }));
+  await tap("Record entry");
+  await fill("Ticker", "synt");
+  await fill("Lots", "1");
+  await fill("Price per share · IDR", "1000");
+  await tap("Review impact");
+  expect(screen.getByText("Rp400.000")).toBeVisible();
+  await tap("Save entry");
+  expect(screen.getByText("SYNT · IDX")).toBeVisible();
+  expect(device.summary().wallet.stocks.value).toBe(100000);
+  expect(device.summary().wallet.cash).toBe(28400000);
+  expect(device.summary().wallet.netWorth).toBe(26500000);
+  await press("Close");
+  expect(screen.getByText("Buy · SYNT")).toBeVisible();
+  await tap("Buy · SYNT");
+  await tap("Track ticker");
+  await fill("Sector", "Synthetic");
+  await fill("Target price · IDR", "1200");
+  await tap("Review impact");
+  await tap("Save entry");
+  await press("Close");
+  await press("Wallet");
+  await fireEvent.press(screen.getByRole("tab", { name: "Assets" }));
+  await tap("Stocks");
+  await tap("Watchlist");
+  expect(screen.getByText("SYNT")).toBeVisible();
+  await tap("SYNT");
+  await tap("Record entry");
+  await tap("Sell");
+  await fill("Lots", "2");
+  await fill("Price per share · IDR", "1300");
+  await tap("Review impact");
+  expect(screen.getByText(/Not enough shares/)).toBeVisible();
+  await press("Close");
+  await press("Lock balances");
+  expect(
+    screen.queryByText(/SYNT|Demo broker|Synthetic/, { includeHiddenElements: true }),
+  ).toBeNull();
+  expect(() =>
+    device.stock({
+      kind: "stock",
+      id: "bad",
+      ticker: "LOCK",
+      currency: "IDR",
+      exchange: "IDX",
+      date: "2027-01-31",
+      amount: 0,
+      action: "journal",
+      note: "hidden",
+    }),
+  ).toThrow("Locked");
+}, 30000);
+
+it("uses dollars for US broker setup, fractional buys, dated quotes and separate FX valuation", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  const fill = async (label: string, value: string) =>
+    fireEvent.changeText(screen.getByLabelText(label), value);
+  await tap("Stocks");
+  await tap("US · USD");
+  await tap("Add broker account");
+  await fill("Name", "Example US");
+  await fill("Opening balance · USD", "100.50");
+  await fireEvent.press(screen.getByRole("button", { name: "Add account" }));
+  expect(screen.getByText("$100.50")).toBeVisible();
+  await tap("Record entry");
+  await fill("Ticker", "xyz");
+  await fill("Shares", "0,5");
+  await fill("Price per share · USD", "20.00");
+  await fill("Exchange rate · IDR per USD", "15000");
+  await tap("Review impact");
+  expect(screen.getByText("$90.50")).toBeVisible();
+  await tap("Save entry");
+  await tap("Manual price");
+  await fill("Price per share · USD", "24");
+  await fill("Exchange rate · IDR per USD", "16000");
+  await tap("Review impact");
+  await tap("Save entry");
+  expect(screen.getByText("$12.00")).toBeVisible();
+  expect(screen.getByText("Rp10.000")).toBeVisible();
+  expect(device.summary().wallet.netWorth).toBe(26000000);
+}, 30000);
+
+it("tracks a specific gold bar from Quick Add to Wallet and hides all detail on lock", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  const fill = async (label: string, v: string) =>
+    fireEvent.changeText(screen.getByLabelText(label), v);
+  await fireEvent(screen.getByLabelText("Add transaction"), "longPress");
+  await tap("Investment");
+  await tap("Gold · IDR");
+  await fill("Weight per bar (g)", "0.5");
+  await fill("Purchase price per bar · IDR", "990000");
+  await fill("Fees · IDR", "10000");
+  await tap("Review impact");
+  await tap("Save gold entry");
+  expect(screen.getByText("Antam 0.5 g")).toBeVisible();
+  expect(screen.getByText("Buyback price missing")).toBeVisible();
+  expect(screen.getByText(/Storage location and certificates/)).toBeVisible();
+  const id = device.summary().wallet.gold.held[0].buy.id;
+  await press("Close");
+  await press("Wallet");
+  expect(screen.getByText(/Partial value/)).toBeVisible();
+  await fireEvent.press(screen.getByRole("tab", { name: "Assets" }));
+  await tap("Physical gold");
+  await tap("Inventory");
+  await tap("Antam 0.5 g");
+  await tap("Record buyback price");
+  await tap("Per gram");
+  await fill("Per gram · IDR", "1900000");
+  await tap("Review impact");
+  expect(screen.getByText("Rp950.000")).toBeVisible();
+  await tap("Save gold entry");
+  expect(device.summary().netWorth).toBe(25950000);
+  await tap("Weight goal");
+  await fill("Target in grams", "2,5");
+  await tap("Review impact");
+  await tap("Save gold entry");
+  expect(screen.getByText("20%")).toBeVisible();
+  await tap("Inventory");
+  await tap("Antam 0.5 g");
+  await tap("Sell this bar");
+  await fill("Actual sale price · IDR", "1200000");
+  await fill("Fees · IDR", "5000");
+  await tap("Review impact");
+  expect(screen.getByText("Rp195.000")).toBeVisible();
+  await tap("Save gold entry");
+  expect(screen.queryByText("Sell this bar")).toBeNull();
+  expect(device.summary().wallet.gold.realized).toBe(195000);
+  await press("Close");
+  await press("Lock balances");
+  expect(
+    screen.queryByText(/Antam|Storage location|certificates|Physical gold/, {
+      includeHiddenElements: true,
+    }),
+  ).toBeNull();
+  expect(screen.queryByText(new RegExp(id), { includeHiddenElements: true })).toBeNull();
+  expect(() =>
+    device.gold({
+      id: "denied",
+      date: "2027-01-31",
+      kind: "gold",
+      action: "goal",
+      targetMg: 2000,
+      currency: "IDR",
+      amount: 0,
+    }),
+  ).toThrow("Locked");
+}, 30000);
+
+it("reviews simulated FX, applies a manual rate and hides the price panel when locked", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  await tap("Market prices");
+  await tap("USD/IDR");
+  const price = await screen.findByText(/Review demo price/);
+  await fireEvent.press(price);
+  expect(screen.getByText(/Price time/)).toBeVisible();
+  expect(screen.getByText(/Fetched/)).toBeVisible();
+  await tap("Use demo price");
+  await tap("Manual exchange rate");
+  await fireEvent.changeText(screen.getByLabelText("Exchange rate · IDR per USD"), "16000.50");
+  await tap("Save exchange rate");
+  expect(screen.getByText("Manual price retained")).toBeVisible();
+  expect(screen.queryByText(/Review demo price/)).toBeNull();
+  await press("Close");
+  await press("Lock balances");
+  expect(
+    screen.queryByText(/Market prices|16,000.5|USD\/IDR/, { includeHiddenElements: true }),
+  ).toBeNull();
+}, 30000);
