@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { buybackValue, goldBrands, type GoldEntry } from "../../../shared/finance";
 import { goldEntry, previewGold, type GoldDraft } from "../data/gold";
@@ -30,7 +30,7 @@ export function GoldForm({
     action,
     brand: original?.brand ?? "Antam",
     grams: original ? String(original.weightMg / 1000) : "",
-    account: eligible[0]?.id ?? "",
+    account: action === "buy" || action === "sell" ? (eligible[0]?.id ?? "") : "",
     reference: original?.id ?? "",
     price: "",
     fee: "",
@@ -39,29 +39,45 @@ export function GoldForm({
   const [review, prepare] = useState<{
     entry: GoldEntry;
     balance?: number;
-    gain?: number;
+    gain?: number | null;
     shortage: boolean;
   }>();
+  const saving = useRef(false);
   const [error, fail] = useState("");
   const update = (change: Partial<GoldDraft>) => {
     set({ ...draft, ...change });
     fail("");
   };
+  const opening = action === "opening";
   const sell = action === "sell",
     buy = action === "buy",
     quote = action === "quote";
-  const title = buy ? t.goldBuy : sell ? t.goldSell : quote ? t.goldQuote : t.goldGoal;
-  const priceLabel = buy
-    ? t.goldPrice
-    : sell
-      ? t.goldSale
-      : draft.basis === "piece"
-        ? t.goldPerPiece
-        : t.goldPerGram;
+  const title = opening
+    ? t.goldOwned
+    : buy
+      ? t.goldBuyNow
+      : sell
+        ? t.goldSell
+        : quote
+          ? t.goldQuote
+          : t.goldGoal;
+  const priceLabel = opening
+    ? t.goldCostOptional
+    : buy
+      ? t.goldPrice
+      : sell
+        ? t.goldSale
+        : draft.basis === "piece"
+          ? t.goldPerPiece
+          : t.goldPerGram;
   function back() {
     if (review) {
       prepare(undefined);
       fail("");
+      return;
+    }
+    if (opening || buy) {
+      show({ gold: "choose", from: panel.from });
       return;
     }
     if (original && !(quote && panel.from === "overview"))
@@ -75,7 +91,12 @@ export function GoldForm({
       prepare({
         entry,
         balance: "account" in entry ? result.balances.get(entry.account) : undefined,
-        gain: entry.action === "sell" && original ? entry.amount - original.amount : undefined,
+        gain:
+          entry.action === "sell" && piece
+            ? piece.cost === null
+              ? null
+              : entry.amount - piece.cost
+            : undefined,
         shortage:
           entry.action === "buy" && (result.free < 0 || result.shortages.has(entry.account)),
       });
@@ -107,7 +128,7 @@ export function GoldForm({
         <Line
           label={t.goldBasis}
           hint={displayDate(original.date, language)}
-          value={money(original.amount)}
+          value={piece.cost === null ? t.goldUnknown : money(piece.cost)}
         />
       )}
     </View>
@@ -124,10 +145,19 @@ export function GoldForm({
       <Sheet title={t.reviewCredit} onBack={back}>
         <Text style={ui.heading}>{title}</Text>
         {bar}
-        {!original && "brand" in e && (
+        {!original && "weightMg" in e && (
           <Line label={e.brand} value={stockNumber(e.weightMg / 1000, language) + " g"} />
         )}
-        <Line label={t.date} value={displayDate(e.date, language)} />
+        <Line label={opening ? t.goldRecorded : t.date} value={displayDate(e.date, language)} />
+        {e.action === "opening" && (
+          <>
+            <Line
+              label={t.goldBasis}
+              value={e.cost === undefined ? t.goldUnknown : money(e.cost)}
+            />
+            <Text style={ui.label}>{t.goldNoDebit}</Text>
+          </>
+        )}
         {e.action === "goal" && (
           <Line label={t.goldGoal} value={stockNumber(e.targetMg / 1000, language) + " g"} />
         )}
@@ -141,10 +171,19 @@ export function GoldForm({
         {"account" in e && (
           <>
             <Line label={t.fees} value={money(e.fee)} />
-            <Line label={sell ? t.goldNet : t.goldBasis} value={money(e.amount)} />
+            <Line label={sell ? t.goldNet : t.goldDebit} value={money(e.amount)} />
             {review.gain !== undefined && (
-              <Line label={t.goldGain} value={money(review.gain)} warn={review.gain < 0} />
+              <Line
+                label={t.goldGain}
+                value={review.gain === null ? t.goldUnknown : money(review.gain)}
+                warn={review.gain !== null && review.gain < 0}
+              />
             )}
+            <Line
+              label={t.goldBefore}
+              hint={name(e.account)}
+              value={money(summary.balances.get(e.account)!)}
+            />
             <Line label={t.goldCash} hint={name(e.account)} value={money(review.balance!)} />
             {review.shortage && (
               <Text style={[ui.body, { color: color.negative }]}>{t.goldShortage}</Text>
@@ -156,9 +195,12 @@ export function GoldForm({
           primary
           title={t.goldConfirm}
           run={() => {
+            if (saving.current) return;
+            saving.current = true;
             try {
               access.gold(e);
             } catch {
+              saving.current = false;
               fail(t.goldCheck);
             }
           }}
@@ -169,12 +211,13 @@ export function GoldForm({
   return (
     <Sheet title={title} onBack={back}>
       {bar}
+      {opening && <Text style={ui.body}>{t.goldOwnedHint}</Text>}
       {buy && <Text style={ui.body}>{t.goldPrompt}</Text>}
       {(buy || sell) && !eligible.length ? (
         <Text style={ui.body}>{t.noAccountCredit}</Text>
       ) : (
         <>
-          {buy && (
+          {(buy || opening) && (
             <Choice
               label={t.goldBrand}
               options={goldBrands.map((b) => [b, b])}
@@ -182,10 +225,10 @@ export function GoldForm({
               select={(v) => update({ brand: v as GoldDraft["brand"] })}
             />
           )}
-          {(buy || action === "goal") && (
+          {(buy || opening || action === "goal") && (
             <Field
               decimal
-              label={buy ? t.goldWeight : t.goldTarget}
+              label={action === "goal" ? t.goldTarget : t.goldWeight}
               value={draft.grams}
               set={(grams) => update({ grams })}
               maxLength={14}
@@ -193,7 +236,8 @@ export function GoldForm({
           )}
           {action !== "goal" && (
             <Field
-              label={t.dateHint}
+              temporal="date"
+              label={opening ? t.goldRecorded + " · YYYY-MM-DD" : t.dateHint}
               value={draft.date}
               set={(date) => update({ date })}
               maxLength={10}
@@ -218,7 +262,7 @@ export function GoldForm({
               label={priceLabel + " · IDR"}
               value={draft.price}
               set={(price) => update({ price })}
-              decimal
+              formatIdr
               maxLength={15}
             />
           )}
@@ -228,7 +272,7 @@ export function GoldForm({
                 label={t.fees + " · IDR"}
                 value={draft.fee}
                 set={(fee) => update({ fee })}
-                decimal
+                formatIdr
                 maxLength={15}
               />
               <Choice

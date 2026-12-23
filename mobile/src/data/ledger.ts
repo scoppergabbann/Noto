@@ -21,6 +21,8 @@ import { demoBook, demoActivity, demoOwner as demoPrefix } from "./demo";
 import { atomic, migrate, type Database } from "./schema";
 import { previewGold } from "./gold";
 import { previewStock } from "./stocks";
+import { applyRoutine, readReminders, type RoutineAction } from "./routines";
+import { similar } from "../../../shared/finance/recurrence";
 import { previewCredit } from "./credit";
 
 type State = "posted" | "reversed";
@@ -75,7 +77,14 @@ function writeBudget(db: Database, owner: string, { category, currency, month, l
   );
 }
 
-function writeRevision(db: Database, owner: string, event: Entry, version: number, state: State) {
+export function writeRevision(
+  db: Database,
+  owner: string,
+  event: Entry,
+  version: number,
+  state: State,
+  recordedAt = new Date().toISOString(),
+) {
   const { id, date, currency, account, destination, reference, fromFund, toFund, ...details } =
     event as Entry & {
       account?: string;
@@ -97,7 +106,7 @@ function writeRevision(db: Database, owner: string, event: Entry, version: numbe
     version,
     state,
     owner === demoPrefix || owner.startsWith(demoPrefix + ".") ? "demo" : "local",
-    new Date().toISOString(),
+    recordedAt,
     calendarDay(date),
     currency,
     account ?? null,
@@ -122,8 +131,8 @@ function writeRevision(db: Database, owner: string, event: Entry, version: numbe
 }
 
 function decode(db: Database, owner: string, rows: Revision[]): Entry[] {
-  const byId = new Map<string, Entry>();
-  for (const row of rows) {
+  const byVersion = new Map<string, Entry>();
+  const events = rows.map(row => {
     const event = JSON.parse(row.details);
     event.id = row.event_id;
     event.date = row.day;
@@ -131,21 +140,34 @@ function decode(db: Database, owner: string, rows: Revision[]): Entry[] {
     if (row.account !== null) event.account = row.account;
     if (row.destination !== null) event.destination = row.destination;
     if (row.reference !== null) event.reference = row.reference;
-    byId.set(row.event_id, event);
-  }
+    byVersion.set(row.version + ":" + row.event_id, event);
+    return event;
+  });
   if (rows.length) {
-    const versions = new Map(rows.map((row) => [row.event_id, row.version]));
     for (const { event_id, version, side, ...leg } of db.getAllSync<Leg>(
       "SELECT event_id,version,side,goal,bucket,account FROM allocations WHERE owner=?",
       owner,
     )) {
-      if (versions.get(event_id) === version) Object.assign(byId.get(event_id)!, { [side]: leg });
+      const target = byVersion.get(version + ":" + event_id);
+      if (target) Object.assign(target, { [side]: leg });
     }
   }
-  return [...byId.values()];
+  return events;
 }
 
-function readBook(db: Database, owner: string): Book {
+export function syncBook(db: Database, owner: string) {
+  check(owner.startsWith("fresh.") || owner.startsWith("guided."), "Local profile only");
+  const rows = db.getAllSync<Revision & {recorded_at:string; source:string}>(
+    "SELECT * FROM journal WHERE owner=? ORDER BY sequence",owner);
+  check(rows.every(r=>r.source==="local"), "Demo cannot sync");
+  const {accounts,budgets}=readBook(db,owner);
+  const events=decode(db,owner,rows);
+  return {accounts,budgets,history:rows.map((r,i)=>({
+    event:events[i], state:r.state, version:r.version, at:r.recorded_at
+  }))};
+}
+
+export function readBook(db: Database, owner: string): Book {
   const revisions = db.getAllSync<Revision>(
     `SELECT j.* FROM journal j JOIN (
    SELECT owner,event_id,MAX(version) AS latest,MIN(sequence) AS original
@@ -169,7 +191,7 @@ function readBook(db: Database, owner: string): Book {
   };
 }
 
-function validateBook(book: Book) {
+export function validateBook(book: Book) {
   // An edit can invalidate a later payment, refund or allocation in either currency.
   for (const currency of ["IDR", "USD"] as const) summarize(book, "9999-12-31", currency);
 }
@@ -193,6 +215,16 @@ export class Ledger {
   }
   read() {
     return atomic(this.db, () => readBook(this.db, this.owner));
+  }
+  routine(command: RoutineAction, day: string, now: number) {
+    const { db, owner } = this;
+    atomic(db, () => {
+      if (command.action === "check" && !readReminders(db, owner).schedules.length) return;
+      const book = readBook(db, owner);
+      applyRoutine(db, owner, book, day, now, command, (e) =>
+        writeRevision(db, owner, e, 1, "posted"),
+      );
+    });
   }
   savedMonth(month: string, currency: Currency) {
     return (
@@ -260,7 +292,13 @@ export class Ledger {
         if (row.kind === "template") templates.push(JSON.parse(row.data));
         else favorites.push(row.id);
       }
-      return { book: readBook(db, owner), history, templates, favorites };
+      return {
+        book: readBook(db, owner),
+        history,
+        templates,
+        favorites,
+        reminders: readReminders(db, owner),
+      };
     });
   }
   shortcut(kind: "favorite" | "template", id: string, value: Entry | boolean) {
@@ -412,9 +450,16 @@ export class Ledger {
     canonical(event);
     return this.append(event.id, expectedVersion, "posted", event);
   }
-  gold(event: GoldEntry, today: string) {
+  gold(event: GoldEntry, today: string, document?: () => void) {
     canonical(event);
-    return this.append(event.id, 0, "posted", event, (book) => previewGold(book, event, today));
+    return this.append(
+      event.id,
+      0,
+      "posted",
+      event,
+      (book) => previewGold(book, event, today),
+      document,
+    );
   }
   stock(event: StockEntry, today: string) {
     canonical(event);
@@ -433,6 +478,7 @@ export class Ledger {
     state: State,
     event?: Entry,
     validate?: (book: Book) => void,
+    document?: () => void,
   ) {
     const { db, owner } = this;
     const next = money(expected + 1);
@@ -458,15 +504,39 @@ export class Ledger {
         check(prior?.state === "posted", "No active entry");
         event = decode(db, owner, [prior])[0];
       }
+      if (
+        expected === 0 &&
+        id.startsWith("input.") &&
+        (event.kind === "expense" || event.kind === "income")
+      ) {
+        const manual = event;
+        check(
+          !readBook(db, owner).events.some(
+            (e) =>
+              e.id.startsWith("repeat.") &&
+              e.date === manual.date &&
+              similar(e, manual) &&
+              (!manual.merchant ||
+                manual.merchant.trim().toLowerCase() === e.merchant?.toLowerCase()),
+          ),
+          "Check scheduled entry",
+        );
+      }
       if (validate) validate(readBook(db, owner));
       writeRevision(db, owner, event, next, state);
+      document?.();
       validateBook(readBook(db, owner));
       return next;
     });
   }
 }
 
-function clearDemo(db: Database, owner: string) {
+export function clearDemo(db: Database, owner: string) {
+  db.runSync("DELETE FROM sync_queue WHERE owner=?",owner);
+  db.runSync("DELETE FROM profile_options WHERE owner=?", owner);
+  db.runSync("DELETE FROM attachments WHERE owner=?", owner);
+  db.runSync("DELETE FROM occurrences WHERE owner=?", owner);
+  db.runSync("DELETE FROM reminder_state WHERE owner=?", owner);
   db.runSync("DELETE FROM monthly_snapshots WHERE owner=?", owner);
   db.runSync("DELETE FROM market_feed WHERE owner=?", owner);
   db.runSync("DELETE FROM shortcuts WHERE owner=?", owner);

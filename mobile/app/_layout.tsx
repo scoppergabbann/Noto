@@ -5,11 +5,10 @@ import { PlusJakartaSans_800ExtraBold } from "@expo-google-fonts/plus-jakarta-sa
 import { useFonts } from "expo-font";
 import { Tabs } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { Image, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Panels } from "../src/features/Panels";
 import { Gate } from "../src/features/Gate";
 import { useAccess } from "../src/ui/access";
-import { Brand } from "../src/ui/components";
 import { Navigation } from "../src/ui/Navigation";
 import { DemoSession, useDemo } from "../src/ui/session";
 import { color, ui } from "../src/ui/theme";
@@ -21,13 +20,7 @@ export default function RootLayout() {
     PlusJakartaSans_800ExtraBold,
     Manrope_800ExtraBold,
   });
-  if (!ready && !error)
-    return (
-      <View style={styles.splash}>
-        <Image source={require("../assets/wallet.png")} style={styles.wallet} />
-        <Brand />
-      </View>
-    );
+  if (!ready && !error) return <View style={styles.splash} />;
 
   return (
     <DemoSession>
@@ -63,5 +56,4 @@ function MainTabs() {
 
 const styles = StyleSheet.create({
   splash: { ...ui.center, flex: 1, backgroundColor: color.ivory },
-  wallet: { width: 116, height: 116 },
 });

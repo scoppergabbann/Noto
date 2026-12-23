@@ -2,7 +2,7 @@
 
 ## Demo Android saat ini
 
-Data sintetis berada di SQLite biasa. Jangan memasukkan data riil. Setiap profil memiliki ID acak. Kode mengakses modul database hanya pada mode development. Label profil, bahasa, mata uang input dan nama rekening boleh terlihat saat terkunci.
+Expo Go menyimpan data sintetis di SQLite biasa. Build development native membuka database SQLCipher tersendiri. Jangan memasukkan data riil. Setiap profil memiliki ID acak. Kode mengakses modul database hanya pada mode development. Label profil, bahasa, mata uang input dan nama rekening boleh terlihat saat terkunci.
 
 `Gate` menahan tampilan saat aplikasi dimulai, menghapus isi panel dan mencabut akses ketika aplikasi masuk latar belakang. Aktivitas, Wallet dan Insights hanya didaftarkan ketika sesi terbuka. Panel input saat terkunci dibatasi pada pemasukan dan pengeluaran. Pembacaan nominal melalui `LocalAccess.summary` memerlukan izin yang hanya ada di memori. Komponen jumlah menyamarkan angka sebelum membuat teks untuk TalkBack.
 
@@ -14,7 +14,7 @@ Aplikasi meminta pemblokiran kembali saat sakelar dimatikan, layar dikunci, peng
 
 ## Lupa PIN dan penggunaan riil
 
-- Explore Demo dapat dihapus dengan konfirmasi. Transaksi database menghapus jurnal, alokasi, anggaran dan rekening pemilik demo sebelum pencabutan data verifikasi. Profil baru memakai ID baru. Penghapusan tidak membuka riwayat lama.
+- Explore Demo dapat dihapus dengan konfirmasi dan PIN yang benar. Transaksi database menghapus jurnal, alokasi, anggaran dan rekening pemilik demo sebelum pencabutan data verifikasi. Profil baru memakai ID baru. Penghapusan tidak membuka riwayat lama.
 - Start Fresh dan Guided Setup dapat ditinggalkan dengan penggantian profil. Tidak ada PIN induk, pemulihan otomatis atau jalur membuka ulang data lama tanpa verifikasi.
 - Sebelum mendukung pengguna riil, verifikasi identitas pemilik melalui layanan resmi dan faktor pemulihan independen, cabut sesi lama lalu otorisasi ulang perangkat. Pemulihan akun hanya boleh mengakses data dengan kunci pemulihan yang sah. Bila kunci hilang, pertahankan data terkunci dan jelaskan batas pemulihan. Jangan menghapus data diam-diam.
 - Gunakan kunci database acak yang dilindungi OS. Uji SQLCipher pada build native, penolakan kunci salah, perlindungan lampiran, backup dan pemulihan. Jika syarat gagal, blokir penggunaan riil.
@@ -22,4 +22,25 @@ Aplikasi meminta pemblokiran kembali saat sakelar dimatikan, layar dikunci, peng
 
 ## Emas fisik dalam demo
 
-Pembacaan dan pencatatan emas melalui sesi yang sudah dibuka dengan PIN. Formulir emas hanya memakai merek yang tersedia dan bidang transaksi terstruktur. Lokasi penyimpanan, nomor sertifikat, foto, catatan bebas dan lampiran tidak diterima pada entri emas. SQLite demo belum terenkripsi. Biarkan input privat nonaktif sampai penyimpanan terenkripsi dan perlindungan lampiran diuji di Android.
+Phase 16.7 memisahkan foto dan nomor sertifikat dari jurnal. Noto menyegel dokumentasi dengan AES-GCM menggunakan kunci lampiran per profil dan mengikatnya ke ID pembelian. Foto JPG/PNG maksimal 512.000 byte. Berkas yang dipilih dapat memuat metadata asli. Salinan cache pemilih dibersihkan dan berkas sumber tidak diubah. Dokumentasi tidak dibagikan ke layanan harga.
+
+Lampiran tersimpan ikut dalam cadangan terenkripsi. Batas isi cadangan sebelum enkripsi adalah 6.000.000 byte termasuk representasi heksadesimal lampiran. Hapus kepemilikan juga menghapus dokumentasinya, sedangkan penjualan tetap menyimpan riwayat. Cadangan lama tidak berubah. Setelah pemilih berkas memicu kunci, buka kembali dengan PIN dan konfirmasi Simpan dokumentasi. Pilihan sementara berlaku dua menit. Gunakan data sintetis untuk pengujian. Expo Go tidak mengenkripsi seluruh basis data, walau lampiran tetap disegel.
+
+## Phase 14 · Penyimpanan dan pemulihan sintetis
+
+- Build development memakai kunci acak 256 bit di SecureStore, terpisah dari profil Expo Go. Pembukaan memeriksa versi SQLCipher, membaca skema, mencoba kunci salah pada koneksi terpisah dan memeriksa integritas dengan kunci benar. Kegagalan memblokir akses. Android belum terverifikasi. Data riil tetap dilarang, termasuk pada impor dan saat input terkunci.
+- AES-256-GCM memakai nonce acak 96 bit dan konteks format. Kunci lampiran disimpan per pemilik. File backup `NotoDemo/v1` memakai kunci acak tersendiri yang ditampilkan sekali sesudah PIN. Simpan terpisah dari backup. Siapa pun yang memiliki keduanya dapat membaca isi. PIN, kunci perangkat dan cache harga tidak ikut disalin.
+- Pemulihan memerlukan profil tujuan terbuka, file dan kunci. Uji di SQLite baru dalam memori, lalu periksa ulang sidik data tujuan sebelum mengganti dalam satu transaksi. PIN tujuan dipertahankan. Profil lain tetap terpisah. Jika semua profil lokal terkunci, gunakan instalasi uji baru dan backup dengan kuncinya.
+- Matikan izin screenshot sebelum membuka menu file. Pemilih sistem memakai salinan cache. Seleksi dari pemilih dapat dibuka kembali oleh profil yang sama selama dua menit setelah kembali ke aplikasi. File sementara dihapus di blok finally. Penghentian paksa proses, salinan di aplikasi penerima, clipboard dan perilaku berbagi vendor Android belum tercakup oleh bukti ini.
+
+## Phase 15 · Struk dan pintasan Android
+
+- Pemindai memerlukan sesi terbuka dan perlindungan screenshot. Aktivitas kamera privat memakai FLAG_SECURE. CameraX mengirim frame memori ke model OCR lokal. Galeri meminta satu URI lokal lewat ACTION_OPEN_DOCUMENT dan tidak menyimpan izin baca permanen. Noto tidak membuat salinan foto atau menyimpan teks OCR dalam jurnal. File yang dipilih tetap milik sumbernya.
+- Noto mengunci sesi sebelum beralih aktivitas. Hasil sementara hanya berisi kandidat untuk ditinjau setelah PIN. Hasil hanya dapat diambil sekali, kedaluwarsa setelah dua menit dan dibuang saat keluar atau berganti profil. Draf yang sedang ditinjau hilang saat aplikasi masuk latar belakang. Pemindaian tidak menambah lampiran otomatis.
+- Widget tidak membaca penyimpanan. Intent eksplisit hanya mengirim aksi pengeluaran atau pemasukan. PendingIntent widget bersifat immutable. Keduanya mengunci sesi, mengabaikan detail tambahan dan hanya membuka Quick Add untuk profil aktif. API 33 ke atas juga menonaktifkan snapshot layar terbaru pada build debug. Uji lagi pada launcher dan perangkat fisik sebelum membuka akses non-demo.
+
+## Harga online Phase 16.4
+
+Pilihan disimpan di SecureStore per profil perangkat, mati secara default dan tidak ikut dalam file backup. Setelah diaktifkan, penyedia Yahoo Finance dan Logam Mulia API dapat melihat alamat IP, waktu akses dan permintaan katalog tetap. Kode portofolio tidak dipakai untuk menyusun permintaan. Pencocokan produk terjadi di perangkat. Noto tidak mengirim jumlah saham, berat milik pengguna, saldo, PIN, nama sekuritas atau ID profil ke kedua penyedia.
+
+Penguncian dan penonaktifan menghentikan pengambilan harga. Observasi yang sudah dipakai tetap di jurnal beserta sumber dan waktu, termasuk di backup terenkripsi. Cache tidak disertakan. APK internal offline tetap memblokir izin internet.

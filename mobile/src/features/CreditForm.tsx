@@ -242,7 +242,13 @@ export function CreditForm({ panel, ctx, report }: Props) {
             value={account}
             select={setAccount}
           />
-          <Field label={t.principal} value={amount} set={setAmount} numeric />
+          <Field
+            label={t.principal}
+            value={amount}
+            set={setAmount}
+            numeric={currency !== "IDR"}
+            formatIdr={currency === "IDR"}
+          />
           {d.installment && (
             <Action
               title={t.firstPayment + " · " + money(d.rows.find((r) => r.left)!.left)}
@@ -250,8 +256,20 @@ export function CreditForm({ panel, ctx, report }: Props) {
             />
           )}
           <Action title={t.settle} run={() => setAmount(String(d.remaining))} />
-          <Field label={t.interest} value={interest} set={setInterest} numeric />
-          <Field label={t.fees} value={fee} set={setFee} numeric />
+          <Field
+            label={t.interest}
+            value={interest}
+            set={setInterest}
+            numeric={currency !== "IDR"}
+            formatIdr={currency === "IDR"}
+          />
+          <Field
+            label={t.fees}
+            value={fee}
+            set={setFee}
+            numeric={currency !== "IDR"}
+            formatIdr={currency === "IDR"}
+          />
           <Text style={ui.body}>{t.charges}</Text>
         </View>
       ) : (
@@ -278,7 +296,13 @@ export function CreditForm({ panel, ctx, report }: Props) {
               {!existing ? (
                 <>
                   <Field label={t.lastFour} set={setLast4} value={last4} numeric maxLength={4} />
-                  <Field label={t.cardLimit} set={setLimit} value={limit} numeric />
+                  <Field
+                    label={t.cardLimit}
+                    set={setLimit}
+                    value={limit}
+                    numeric={currency !== "IDR"}
+                    formatIdr={currency === "IDR"}
+                  />
                   <Field
                     label={t.closeDay}
                     set={setClosing}
@@ -305,7 +329,13 @@ export function CreditForm({ panel, ctx, report }: Props) {
             </>
           )}
           <Field label={t.creditLabel} value={label} set={setLabel} />
-          <Field label={t.amount} value={amount} set={setAmount} numeric />
+          <Field
+            label={t.amount}
+            value={amount}
+            set={setAmount}
+            numeric={currency !== "IDR"}
+            formatIdr={currency === "IDR"}
+          />
           <Choice
             label={t.category}
             value={category}
@@ -314,13 +344,14 @@ export function CreditForm({ panel, ctx, report }: Props) {
           />
         </>
       )}
-      <Field label={t.dateHint} value={date} set={setDate} />
+      <Field temporal="date" label={t.dateHint} value={date} set={setDate} />
       {!pay && (
         <>
           {scheduled && (
             <>
               <Field label={t.term} value={count} set={setCount} numeric maxLength={4} />
               <Field
+                temporal="date"
                 label={type === "card" ? t.firstCharge : t.firstDue}
                 value={first}
                 set={setFirst}

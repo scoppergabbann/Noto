@@ -30,7 +30,24 @@ export function shareValue(units: number, price: number, divisor = 1) {
 function rupiah(amount: number, fx: number) {
   return ratio(amount, fx, 10000);
 }
-type CashEvent = Extract<StockEntry, { account: string }>;
+type CashEvent = Extract<StockEntry, { fee: number }>;
+export function idxFee(action: "buy" | "sell", gross: number) {
+  return ratio(gross, action === "buy" ? 15 : 25, 10000);
+}
+function emptyParcel(account: string): Parcel {
+  return {
+    account,
+    units: 0,
+    cost: 0,
+    costIdr: 0,
+    realized: 0,
+    realizedFx: 0,
+    dividends: 0,
+    fees: 0,
+    taxes: 0,
+  };
+}
+
 export function settlement(action: CashEvent["action"], gross: number, fee: number, tax: number) {
   check(money(fee) >= 0 && money(tax) >= 0 && money(gross) > 0, "Invalid charges");
   const charges = money(fee + tax);
@@ -54,7 +71,8 @@ type Mark = {
   date: string;
   price: number;
   divisor: number;
-  source: "trade" | "quote" | "demo";
+  source: "trade" | "quote" | "demo" | "yahoo";
+  sourceAt?: number;
   indexPoints?: number;
 };
 type Instrument = {
@@ -146,7 +164,38 @@ export class StockBook {
       if (action === "quote" || this.fx?.source !== "quote")
         this.fx = { rate: e.fx, date, source: action === "quote" ? "quote" : "trade" };
     }
-    if (action === "buy" || action === "sell" || action === "quote") {
+    const simple = action === "holding" ? e.mode !== undefined : "broker" in e;
+    if (simple) {
+      check(
+        exchange === "IDX" &&
+          e.currency === "IDR" &&
+          "broker" in e &&
+          typeof e.broker === "string" &&
+          ((/^idx:[^\r\n]{1,50}$/.test(e.broker) && !!e.broker.slice(4).trim()) ||
+            this.accounts.some(
+              (a) => a.id === e.broker && a.type === "rdn" && a.currency === "IDR",
+            )),
+        "Invalid broker",
+      );
+      if (action === "buy" || action === "sell" || action === "dividend") {
+        check(
+          e.tax === 0 &&
+            (action === "dividend"
+              ? e.fee === 0
+              : e.units % (100 * shareScale) === 0 &&
+                e.fee === idxFee(action, shareValue(e.units, e.price))),
+          "Invalid IDX settlement",
+        );
+        if ("account" in e)
+          check(
+            this.accounts.some(
+              (a) => a.id === e.account && a.currency === "IDR" && a.type !== "asset",
+            ),
+            "Invalid cash account",
+          );
+      }
+    }
+    if (action === "quote" || (!simple && (action === "buy" || action === "sell"))) {
       check(money(e.price) > 0, "Invalid price");
       const indexPoints = action === "quote" ? e.indexPoints : undefined;
       if (indexPoints !== undefined) check(money(indexPoints) > 0, "Invalid benchmark");
@@ -156,36 +205,97 @@ export class StockBook {
         date,
         price: e.price,
         divisor: 1,
-        source: action === "quote" ? ("demoAt" in e ? "demo" : "quote") : "trade",
+        source:
+          action === "quote"
+            ? "demoAt" in e
+              ? e.provider === "yahoo"
+                ? "yahoo"
+                : "demo"
+              : "quote"
+            : "trade",
+        ...("demoAt" in e ? { sourceAt: e.demoAt } : {}),
         indexPoints,
       });
     }
-    if (action === "buy" || action === "sell" || action === "dividend") {
+    if (action === "holding" && e.mode !== undefined) {
+      const p = parcels.get(e.broker) ?? emptyParcel(e.broker);
       check(
-        this.accounts.some(
-          (a) => a.id === e.account && a.type === "rdn" && a.currency === e.currency,
-        ),
+        e.amount === 0 &&
+          !("account" in e) &&
+          !("price" in e) &&
+          !("fee" in e) &&
+          !("tax" in e) &&
+          ["add", "edit", "remove"].includes(e.mode),
+        "Invalid correction",
+      );
+      check(e.mode === "add" ? !p.units : !!p.units, "Position changed");
+      check(
+        e.mode === "remove"
+          ? e.lots === 0 && e.averageHundredths === 0
+          : money(e.lots) > 0 && money(e.averageHundredths) > 0,
+        "Invalid position",
+      );
+      p.units = money(e.lots * 100 * shareScale);
+      p.cost = p.costIdr = money(e.lots * e.averageHundredths);
+      parcels.set(e.broker, p);
+      return 0;
+    }
+    if (action === "holding") {
+      check(
+        exchange === "IDX" &&
+          e.currency === "IDR" &&
+          e.amount === 0 &&
+          !("account" in e) &&
+          !("price" in e) &&
+          !("fee" in e) &&
+          !("tax" in e) &&
+          money(e.lots) > 0 &&
+          money(e.averageHundredths) > 0,
+        "Invalid opening position",
+      );
+      check(
+        this.accounts.some((a) => a.id === e.broker && a.type === "rdn" && a.currency === "IDR"),
         "Invalid brokerage account",
       );
-      const parcel = parcels.get(e.account) ?? {
-        account: e.account,
-        units: 0,
-        cost: 0,
-        costIdr: 0,
+      check(!parcels.has(e.broker), "Position already recorded");
+      const units = money(e.lots * lotSize(exchange) * shareScale);
+      // Each IDX lot contains 100 shares, cancelling the hundredths in the average.
+      const cost = money(e.lots * e.averageHundredths);
+      parcels.set(e.broker, {
+        account: e.broker,
+        units,
+        cost,
+        costIdr: cost,
         realized: 0,
         realizedFx: 0,
         dividends: 0,
         fees: 0,
         taxes: 0,
-      };
+      });
+      return 0;
+    }
+    if (action === "buy" || action === "sell" || action === "dividend") {
+      const broker = e.broker ?? ("account" in e ? e.account : undefined);
+      check(
+        broker &&
+          (simple ||
+            this.accounts.some(
+              (a) => a.id === broker && a.type === "rdn" && a.currency === e.currency,
+            )),
+        "Invalid brokerage account",
+      );
+      const parcel = parcels.get(broker) ?? emptyParcel(broker);
       postCash(parcel, e);
-      parcels.set(e.account, parcel);
+      parcels.set(broker, parcel);
       return action === "buy" ? -e.amount : e.amount;
     }
     check(e.amount === 0 && !("account" in e), "Unexpected cash");
     switch (action) {
       case "split":
-        check(money(e.factor) > 1 && e.factor <= 1000 && prices.length > 0, "Invalid split");
+        check(
+          money(e.factor) > 1 && e.factor <= 1000 && (prices.length > 0 || parcels.size > 0),
+          "Invalid split",
+        );
         for (const p of parcels.values()) p.units = money(p.units * e.factor);
         for (const mark of prices) {
           mark.divisor = money(mark.divisor * e.factor);
@@ -217,19 +327,23 @@ export class StockBook {
     return 0;
   }
   report() {
-    const rate = this.fx?.rate;
+    const rate =
+      this.fx?.rate ??
+      (this.currency === "IDR" && [...this.instruments.values()].some((i) => i.parcels.size)
+        ? 10000
+        : undefined);
     const instruments = [...this.instruments.values()];
     const positions = instruments.flatMap(({ ticker, exchange, prices, parcels }) =>
       [...parcels.values()].map((p) => {
         const mark = prices.at(-1);
-        // Each buy carries an observed price and FX. Never value an unpriced holding at zero.
-        check(mark && rate, "Missing valuation");
-        const value = shareValue(p.units, mark.price, mark.divisor);
+        check(rate && (mark || exchange === "IDX"), "Missing valuation");
+        const value = mark ? shareValue(p.units, mark.price, mark.divisor) : p.cost;
         return {
           ...p,
           ticker,
           exchange,
           value,
+          priced: !!mark,
           average: p.units ? ratio(p.cost, shareScale, p.units) : null,
           unrealized: money(value - p.cost),
           unrealizedFx: money(rupiah(p.cost, rate) - p.costIdr),

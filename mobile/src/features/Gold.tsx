@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { buybackValue, goldProductKey, type GoldProduct } from "../../../shared/finance";
@@ -18,7 +18,8 @@ function labels({ t, language, money }: Context) {
   const product = (p: GoldProduct) => p.brand + " " + weight(p.weightMg);
   const date = (d: string) => displayDate(d, language);
   const value = (n: number | null) => (n === null ? t.goldMissing : money(n));
-  return { weight, product, date, value };
+  const amount = (n: number | null) => (n === null ? t.goldUnknown : money(n));
+  return { weight, product, date, value, amount };
 }
 function Banner({ title, amount, hint }: { title: string; amount: string; hint?: string }) {
   const { fontScale, width } = useWindowDimensions();
@@ -72,7 +73,11 @@ function Trend({ ctx, item }: { ctx: Context; item: GoldProduct }) {
     <View style={styles.stack}>
       <Line
         label={product(item)}
-        hint={(last.demoAt ? t.marketSample : t.goldLast) + " · " + date(last.date)}
+        hint={
+          (last.provider ? "Galeri 24" : last.demoAt ? t.marketSample : t.goldLast) +
+          " · " +
+          date(last.date)
+        }
         value={money(buybackValue(last))}
       />
       {Date.parse(last.date) - Date.parse(series[0].date) >= 7 * 86400000 && (
@@ -112,7 +117,7 @@ function Trend({ ctx, item }: { ctx: Context; item: GoldProduct }) {
     </View>
   );
 }
-function Overview({ ctx }: { ctx: Context }) {
+function Overview({ ctx, filter }: { ctx: Context; filter: (brand: string) => void }) {
   const {
     t,
     summary: { gold: g },
@@ -120,7 +125,7 @@ function Overview({ ctx }: { ctx: Context }) {
     show,
     language,
   } = ctx;
-  const { product, weight, value } = labels(ctx);
+  const { product, weight, value, amount } = labels(ctx);
   const products = [...new Map(g.held.map((p) => [goldProductKey(p.buy), p.buy])).values()];
   const [choice, select] = useState("");
   const item =
@@ -141,7 +146,7 @@ function Overview({ ctx }: { ctx: Context }) {
       />
       {g.missing > 0 && <Text style={ui.body}>{t.goldPartial}</Text>}
       {!g.held.length && <Text style={ui.body}>{t.goldEmpty}</Text>}
-      <Action primary title={t.goldBuy} run={() => show({ gold: "buy", from: "overview" })} />
+      <Action primary title={t.goldBuy} run={() => show({ gold: "choose", from: "overview" })} />
       {item && (
         <Card compact>
           <Text style={ui.heading}>{t.goldTrend}</Text>
@@ -178,8 +183,12 @@ function Overview({ ctx }: { ctx: Context }) {
       {!!g.pieces.length && (
         <Card compact>
           <Line label={t.goldTotal} value={weight(g.weightMg)} />
-          <Line label={t.invested} value={money(g.cost)} />
-          <Line label={t.realized} value={money(g.realized)} warn={g.realized < 0} />
+          <Line label={t.invested} value={amount(g.cost)} />
+          <Line
+            label={t.realized}
+            value={amount(g.realized)}
+            warn={g.realized !== null && g.realized < 0}
+          />
           {!!g.brands.length && <Text style={ui.heading}>{t.goldGroup}</Text>}
           {g.brands.map((b) => (
             <Line
@@ -187,7 +196,7 @@ function Overview({ ctx }: { ctx: Context }) {
               label={b.brand + " × " + b.count}
               hint={weight(b.weightMg)}
               value={value(b.value)}
-              onPress={() => show({ gold: "inventory", id: b.brand })}
+              onPress={() => filter(b.brand)}
             />
           ))}
         </Card>
@@ -195,15 +204,21 @@ function Overview({ ctx }: { ctx: Context }) {
     </>
   );
 }
-function Inventory({ ctx, panel }: { ctx: Context; panel: GoldPanel }) {
+function Inventory({
+  ctx,
+  brand,
+  select,
+}: {
+  ctx: Context;
+  brand: string;
+  select: (brand: string) => void;
+}) {
   const {
     t,
     show,
     summary: { gold: g },
-    money,
   } = ctx;
-  const { weight, product, date, value } = labels(ctx);
-  const [brand, select] = useState(panel.id ?? "");
+  const { weight, product, date, value, amount } = labels(ctx);
   const held = g.held.filter((p) => !brand || p.buy.brand === brand);
   return (
     <>
@@ -220,7 +235,7 @@ function Inventory({ ctx, panel }: { ctx: Context; panel: GoldPanel }) {
         />
       )}
       {!held.length && <Text style={ui.body}>{t.goldEmpty}</Text>}
-      {held.map(({ buy, value: mark }) => (
+      {held.map(({ buy, cost, value: mark }) => (
         <View key={buy.id} style={styles.barRow}>
           <GoldBars single width={44} />
           <View style={ui.grow}>
@@ -232,9 +247,9 @@ function Inventory({ ctx, panel }: { ctx: Context; panel: GoldPanel }) {
                 " · " +
                 date(buy.date) +
                 "\n" +
-                t.goldBasis +
-                " " +
-                money(buy.amount)
+                (buy.action === "opening" ? t.goldOriginOwned : t.buy) +
+                " · " +
+                amount(cost)
               }
               value={value(mark)}
               onPress={() => show({ gold: "detail", id: buy.id, from: "inventory" })}
@@ -242,7 +257,7 @@ function Inventory({ ctx, panel }: { ctx: Context; panel: GoldPanel }) {
           </View>
         </View>
       ))}
-      <Action title={t.goldBuy} primary run={() => show({ gold: "buy", from: "inventory" })} />
+      <Action title={t.goldBuy} primary run={() => show({ gold: "choose", from: "inventory" })} />
     </>
   );
 }
@@ -253,7 +268,7 @@ function History({ ctx }: { ctx: Context }) {
     money,
     show,
   } = ctx;
-  const { product, date, weight } = labels(ctx);
+  const { product, date, weight, amount } = labels(ctx);
   if (!g.history.length) return <Text style={ui.body}>{t.noneYet}</Text>;
   return (
     <Card compact>
@@ -274,21 +289,31 @@ function History({ ctx }: { ctx: Context }) {
                 hint={
                   date(e.date) +
                   " · " +
-                  (e.demoAt ? t.marketSample : t.quote) +
+                  (e.provider ? "Galeri 24" : e.demoAt ? t.marketSample : t.quote) +
                   " · " +
                   (e.basis === "gram" ? t.goldPerGram : t.goldPerPiece)
                 }
                 value={money(e.price)}
               />
             );
+          if (e.action !== "sell" && e.action !== "buy" && e.action !== "opening") return null;
           const id = e.action === "sell" ? e.reference : e.id;
-          const piece = g.pieces.find((p) => p.buy.id === id)!;
+          const piece = g.pieces.find((p) => p.buy.id === id);
+          if (!piece) return null;
           return (
             <Line
               key={e.id}
-              label={t[e.action] + " · " + product(piece.buy)}
+              label={
+                (e.action === "opening" ? t.goldOriginOwned : t[e.action]) +
+                " · " +
+                product(piece.buy)
+              }
               hint={date(e.date) + " · #" + id.slice(0, 8)}
-              value={money(e.action === "sell" ? e.amount : -e.amount)}
+              value={
+                e.action === "opening"
+                  ? t.goldBasis + " · " + amount(piece.cost)
+                  : money(e.action === "sell" ? e.amount : -e.amount)
+              }
               onPress={() => show({ gold: "detail", id, from: "history" })}
             />
           );
@@ -299,7 +324,7 @@ function History({ ctx }: { ctx: Context }) {
 function Detail({ ctx, panel, piece }: { ctx: Context; panel: GoldPanel; piece: Piece }) {
   const { buy, sale, gain, quote } = piece;
   const { t, money, show, name } = ctx;
-  const { product, date, value } = labels(ctx);
+  const { product, date, value, amount } = labels(ctx);
   return (
     <Sheet title={t.goldDetail} onBack={() => show({ gold: panel.from ?? "inventory" })}>
       <View style={styles.detail}>
@@ -318,14 +343,20 @@ function Detail({ ctx, panel, piece }: { ctx: Context; panel: GoldPanel; piece: 
       />
       {!sale && <Action title={t.goldQuote} run={() => show({ ...panel, gold: "quote" })} />}
       <Card compact>
-        <Line label={t.goldDate} hint={name(buy.account)} value={date(buy.date)} />
-        <Line label={t.goldPrice} value={money(buy.price)} />
-        <Line label={t.fees} value={money(buy.fee)} />
-        <Line label={t.goldBasis} value={money(buy.amount)} />
+        {buy.action === "opening" ? (
+          <Line label={t.goldOriginOwned} hint={t.goldRecorded} value={date(buy.date)} />
+        ) : (
+          <>
+            <Line label={t.goldDate} hint={name(buy.account)} value={date(buy.date)} />
+            <Line label={t.goldPrice} value={money(buy.price)} />
+            <Line label={t.fees} value={money(buy.fee)} />
+          </>
+        )}
+        <Line label={t.goldBasis} value={amount(piece.cost)} />
         {!sale && quote && (
           <Line
             label={
-              (quote.demoAt ? t.marketSample : t.goldLast) +
+              (quote.provider ? "Galeri 24" : quote.demoAt ? t.marketSample : t.goldLast) +
               " · " +
               (quote.basis === "piece" ? t.goldPerPiece : t.goldPerGram)
             }
@@ -337,14 +368,14 @@ function Detail({ ctx, panel, piece }: { ctx: Context; panel: GoldPanel; piece: 
       {sale ? (
         <Card compact>
           <Text style={ui.heading}>{t.soldBar}</Text>
-          <Line label={t.soldDate} value={date(sale.date)} hint={name(sale.account)} />
+          <Line
+            label={t.soldDate}
+            value={date(sale.date)}
+            hint={"account" in sale ? name(sale.account) : undefined}
+          />
           <Line label={t.goldSale} value={money(sale.price)} />
           <Line label={t.fees} value={money(sale.fee)} />
-          <Line
-            label={t.goldGain}
-            value={money(sale.amount - buy.amount)}
-            warn={sale.amount < buy.amount}
-          />
+          <Line label={t.goldGain} value={amount(gain)} warn={gain !== null && gain < 0} />
         </Card>
       ) : (
         <Action primary title={t.goldSell} run={() => show({ ...panel, gold: "sell" })} />
@@ -357,18 +388,51 @@ export function Gold({ panel, totals }: { panel: GoldPanel; totals: Totals }) {
   const ctx = useWallet(totals, "IDR");
   const { t, show } = ctx;
   const { gold } = panel;
-  if (gold === "buy" || gold === "sell" || gold === "goal" || gold === "quote")
-    return <GoldForm panel={panel} ctx={ctx} action={gold} />;
+  const { height, fontScale } = useWindowDimensions();
+  const pinTabs = height / fontScale >= 440;
+  const [brand, setBrand] = useState(gold === "inventory" ? (panel.id ?? "") : "");
+  const offsets = useRef(new Map<string, number>());
+  if (gold === "choose") {
+    return (
+      <Sheet title={t.goldBuy} onBack={() => show({ gold: panel.from ?? "overview" })}>
+        <Card compact>
+          <Line
+            icon="gold"
+            label={t.goldOwned}
+            hint={t.goldNoDebit}
+            onPress={() => show({ ...panel, gold: "opening" })}
+          />
+        </Card>
+        <Card compact>
+          <Line
+            icon="wallet"
+            label={t.goldBuyNow}
+            hint={t.goldBuyHint}
+            onPress={() => show({ ...panel, gold: "buy" })}
+          />
+        </Card>
+      </Sheet>
+    );
+  }
+  if (
+    gold === "opening" ||
+    gold === "buy" ||
+    gold === "sell" ||
+    gold === "goal" ||
+    gold === "quote"
+  )
+    return <GoldForm key={gold + "." + (panel.id ?? "")} panel={panel} ctx={ctx} action={gold} />;
   if (gold === "detail") {
     const piece = ctx.summary.gold.pieces.find((p) => p.buy.id === panel.id);
     return piece ? <Detail ctx={ctx} panel={panel} piece={piece} /> : null;
   }
-  return (
-    <Sheet full title={t.gold}>
-      <Button
-        style={{ alignSelf: "flex-end", marginVertical: -9 }}
-        onPress={() => show({ market: "gold" })}
-      >
+  function filter(next: string) {
+    setBrand(next);
+    show({ gold: "inventory" });
+  }
+  const tabs = (
+    <>
+      <Button style={{ alignSelf: "flex-end" }} onPress={() => show({ market: "gold" })}>
         <Text style={ui.link}>{t.marketPrices}</Text>
       </Button>
       <Choice
@@ -380,10 +444,20 @@ export function Gold({ panel, totals }: { panel: GoldPanel; totals: Totals }) {
         ]}
         select={(tab) => show({ gold: tab as "inventory" | "overview" | "history" })}
       />
+    </>
+  );
+  return (
+    <Sheet
+      full
+      title={t.gold}
+      tabs={pinTabs ? tabs : undefined}
+      scrollMemory={{ key: gold === "inventory" ? "inventory." + brand : gold, offsets }}
+    >
+      {!pinTabs && tabs}
       {gold === "overview" ? (
-        <Overview ctx={ctx} />
+        <Overview ctx={ctx} filter={filter} />
       ) : gold === "inventory" ? (
-        <Inventory ctx={ctx} panel={panel} />
+        <Inventory ctx={ctx} brand={brand} select={setBrand} />
       ) : (
         <History ctx={ctx} />
       )}

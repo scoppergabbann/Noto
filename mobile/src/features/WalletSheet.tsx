@@ -204,7 +204,7 @@ function AccountForm(props: Props) {
   const [type, setType] = useState<AccountType>(panel.broker ? "rdn" : "bank");
   const [date, setDate] = useState(day);
   const [reason, setReason] = useState("");
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(panel.broker && panel.currency === "IDR" ? "0" : "");
   const [sign, setSign] = useState("increaseBy");
   const account = accounts.find((a) => a.id === panel.id);
   const currency = panel.currency;
@@ -288,9 +288,10 @@ function AccountForm(props: Props) {
           {type === "rdn" && <Text style={ui.body}>{t.rdnNote}</Text>}
         </>
       )}
-      <Field label={t.dateHint} value={date} set={setDate} />
+      <Field temporal="date" label={t.dateHint} value={date} set={setDate} />
       <Field
-        numeric={!brokerUsd}
+        numeric={!brokerUsd && currency !== "IDR"}
+        formatIdr={!brokerUsd && currency === "IDR"}
         decimal={brokerUsd}
         label={(account ? t.difference : t.opening) + " · " + currency}
         value={amount}
@@ -461,7 +462,13 @@ function AllocationForm(props: Props) {
           select={setAccount}
         />
       )}
-      <Field numeric label={t.amount + " · " + currency} value={amount} set={setAmount} />
+      <Field
+        numeric={currency !== "IDR"}
+        formatIdr={currency === "IDR"}
+        label={t.amount + " · " + currency}
+        value={amount}
+        set={setAmount}
+      />
       <Text style={ui.body}>{t.minorHint}</Text>
       {valid && (
         <Line
@@ -546,7 +553,13 @@ function Budgets(props: Props) {
           />
         )}
         <Line label={t.used} value={money(s.budgetSpent.get(category) ?? 0)} />
-        <Field numeric label={t.limit + " · " + currency} value={value} set={setValue} />
+        <Field
+          numeric={currency !== "IDR"}
+          formatIdr={currency === "IDR"}
+          label={t.limit + " · " + currency}
+          value={value}
+          set={setValue}
+        />
         <Text style={ui.body}>
           {t.minorHint} {t.limitHint}
         </Text>

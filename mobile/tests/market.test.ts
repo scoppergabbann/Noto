@@ -21,6 +21,38 @@ beforeEach(() => {
   migrate(db);
 });
 afterEach(() => file.close());
+
+it("keeps Friday's IDX quote through Monday, retaining its original date and expiring on Tuesday", async () => {
+  let day = today; // Sunday in Jakarta
+  const sourceAt = Date.parse("2027-01-29T16:00:00+07:00");
+  const IDX: Adapter = async () => [
+    { feed: "IDX", symbol: "BBCA", currency: "IDR", value: 8500, sourceAt },
+    { feed: "IDX", symbol: "BBRI", currency: "IDR", value: 4000, sourceAt: sourceAt - 86400000 },
+  ];
+  const remote = new MarketService(db, "test", clock, () => day, { ...fixtures, IDX }, 4000, true);
+  const first = await remote.refresh(true, "IDX");
+  expect(first.IDX.prices).toEqual([expect.objectContaining({ symbol: "BBCA", sourceAt, stale: false })]);
+  day = "2027-02-01";
+  now = Date.parse(day + "T08:30:00+07:00");
+  expect((await remote.refresh(true, "IDX")).IDX.prices[0].stale).toBe(false);
+  day = "2027-02-02";
+  now += 86400000;
+  expect((await remote.refresh(true, "IDX")).IDX.prices[0].stale).toBe(true);
+});
+
+it("marks a missing gold product as stored even within six hours of its last fetch", async () => {
+  const bar = { feed: "gold" as const, symbol: "Antam.1000", value: 1500000, currency: "IDR" as const, sourceAt: now };
+  const gold = jest.fn<ReturnType<Adapter>, Parameters<Adapter>>()
+    .mockResolvedValueOnce([bar]).mockResolvedValueOnce([{ ...bar, symbol: "UBS.1000" }]);
+  const remote = new MarketService(db, "test", clock, () => today, { ...fixtures, gold }, 4000, true);
+  await remote.refresh(true, "gold");
+  now += 61000;
+  const state = await remote.refresh(true, "gold");
+  expect(state.gold.prices.map(p => [p.symbol, p.stale])).toEqual([["Antam.1000", true], ["UBS.1000", false]]);
+  now += 15 * 60000;
+  await remote.refresh(false, "gold");
+  expect(gold).toHaveBeenCalledTimes(2);
+});
 it("deduplicates each feed, persists price time independently of fetch time and never sends holdings", async () => {
   const load = jest.fn(fixtures.US);
   const service = new MarketService(db, "alice", clock, () => today, { ...fixtures, US: load });
@@ -149,4 +181,39 @@ it("expires on cache age and rejects a source older than the saved observation",
   expect(data.US.prices[0].sourceAt).toBe(prices.US.prices[0].sourceAt);
   expect(data.US.prices[0].stale).toBe(true);
   expect(data.fx.calls).toBe(1);
+});
+
+it("keeps online prices isolated, rejects future data, and backs off on provider failure", async () => {
+  const source = jest.fn<ReturnType<Adapter>, Parameters<Adapter>>();
+  const service = new MarketService(
+    db,
+    "test",
+    clock,
+    () => today,
+    { ...fixtures, IDX: source },
+    4000,
+    true,
+  );
+  const row = {
+    feed: "IDX" as const,
+    currency: "IDR" as const,
+    symbol: "BBCA",
+    value: 1250,
+    sourceAt: now,
+  };
+  source.mockResolvedValueOnce([row, { ...row, symbol: "BBRI", sourceAt: now + 1 }]);
+  const first = await service.refresh(true, "IDX");
+  expect(first.IDX.prices).toHaveLength(1);
+  expect(first.IDX.prices[0].provider).toBe("yahoo");
+  now += 3600001;
+  source.mockRejectedValueOnce(new QuotaError());
+  const limited = await service.refresh(true, "IDX");
+  expect(limited.IDX.status).toBe("quota");
+  expect(limited.IDX.prices[0]).toMatchObject({ value: 1250, stale: true });
+  await service.refresh(true, "IDX");
+  expect(source).toHaveBeenCalledTimes(2);
+  now += 3600001;
+  source.mockRejectedValueOnce(new Error("offline"));
+  expect((await service.refresh(true, "IDX")).IDX.prices[0].fetchedAt).toBe(row.sourceAt);
+  expect(new MarketService(db, "test", clock, () => today).read().IDX.prices).toEqual([]);
 });

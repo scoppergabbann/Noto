@@ -2,6 +2,7 @@ import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import {
+  summarize,
   bookingDay,
   calendarDay,
   check,
@@ -14,18 +15,29 @@ import {
   type Split,
 } from "../../../shared/finance";
 import { projectActivity, isTransaction, type Target, type Transaction } from "./activity";
-import { MarketService, type Feed, type Price } from "./market";
-import { manualRate, acceptedPrice } from "./valuation";
+import { ReceiptInbox, type Tools, duplicateReceipt } from "./receipts";
+import { MarketService, fixtures, type Adapters, type Feed, type Price } from "./market";
+import { manualRate, acceptedPrice, eligiblePrice } from "./valuation";
 import { projectHome } from "./home";
 import { demoOwner } from "./demo";
 import { Ledger, prepareDemo, eraseDemo, type WalletCommand } from "./ledger";
+import * as exchange from "./exchange";
+import * as vault from "./vault";
 import { migrate } from "./schema";
 import type { Database } from "./schema";
+import { CloudAccount, type Provider } from "./cloudAccount";
+import { BookSync } from "./sync";
 
 export const profiles = ["demo", "fresh", "guided"] as const;
+export type Selection = {
+  kind: "backup" | "csv" | "xlsx" | "attachment";
+  goldId?: string;
+  bytes: Uint8Array;
+};
 export type Profile = (typeof profiles)[number];
 export type Opening = { name: string; amount: number };
 export type Input = {
+  scanned?: boolean;
   fromFund?: Fund | null;
   kind: Transaction["kind"];
   splits?: Split[];
@@ -64,6 +76,68 @@ function matches(proof: Proof, pin: string) {
 
 // Only the synthetic development adapter uses this class. No unlock flag is persisted.
 export class LocalAccess {
+  provider?: Provider;
+  private account?: CloudAccount;
+  private synchronizer?: BookSync;
+  sync(){
+    const account=this.google();
+    if(!account || !this.provider?.exchange)return;
+    if(!this.synchronizer){
+      this.synchronizer=new BookSync(this.db,this.context().owner,()=>account.subject(),
+        (subject,packet,signal)=>account.exchange(subject,packet,signal),this.uuid,this.now,()=>this.today());
+    }
+    return this.synchronizer;
+  }
+  private accountOwner?: string;
+  google() {
+    if (!this.provider || !this.granted || this.active() === "demo") return;
+    const owner = this.context().owner;
+    if (this.granted !== owner) return;
+    if (!this.account || this.accountOwner !== owner) {
+      this.accountOwner = owner;
+      this.account = new CloudAccount(
+        this.store,
+        "noto.staging." + owner,
+        () => this.granted === owner && this.accountOwner === owner,
+        this.provider,
+        this.now,
+      );
+    }
+    return this.account;
+  }
+  get choosingGoogle() {
+    return this.account?.requesting ?? false;
+  }
+  readonly receipts = new ReceiptInbox();
+  tools?: Tools;
+  alerts?: import("./alerts").LocalAlerts;
+  cipherVersion?: string;
+  sandbox?: vault.Sandbox;
+  private selection?: { owner: string; until: number; file: Selection };
+  fileReceiver() {
+    this.authorized();
+    const owner = this.context().owner;
+    return (file: Selection) => {
+      check(this.context().owner === owner, "Profile changed");
+      this.selection = { owner, until: this.now() + 120000, file };
+    };
+  }
+  selected() {
+    this.authorized();
+    if (
+      this.selection &&
+      this.selection.owner === this.context().owner &&
+      this.now() < this.selection.until
+    )
+      return this.selection.file;
+    this.selection = undefined;
+    return null;
+  }
+  discard() {
+    this.selection = undefined;
+    this.pendingRestore = undefined;
+  }
+  private pendingRestore?: { token: string; commit: () => void };
   private granted: string | null = null;
   private market?: MarketService;
   constructor(
@@ -102,6 +176,9 @@ export class LocalAccess {
     return { profile, record, owner };
   }
   lock() {
+    this.synchronizer?.stop();
+    this.synchronizer=undefined;
+    this.pendingRestore = undefined;
     this.market?.stop();
     this.market = undefined;
     this.granted = null;
@@ -110,6 +187,18 @@ export class LocalAccess {
     return profiles.filter((profile) => !!this.record(profile));
   }
   logout() {
+    if (this.provider && this.active() && this.active() !== "demo") {
+      const owner = this.context().owner;
+      const account =
+        this.account ??
+        new CloudAccount(this.store, "noto.staging." + owner, () => false, this.provider, this.now);
+      check(account.signOut(), "Session storage unavailable");
+    }
+    this.account = undefined;
+    this.accountOwner = undefined;
+    this.receipts.clear();
+    this.discard();
+    void this.alerts?.sync(null, "id", false, null);
     this.lock();
     this.store.setItem(current, "");
   }
@@ -161,7 +250,13 @@ export class LocalAccess {
   }
   unlock(pin: string) {
     this.lock();
-    const { profile, owner, record } = this.context();
+    if (!this.verify(pin)) return false;
+    this.granted = this.context().owner;
+    void this.google()?.resume();
+    return true;
+  }
+  private verify(pin: string) {
+    const { profile, record } = this.context();
     const now = this.now();
     if (record.until > now) return false;
     const failures = record.failures + 1;
@@ -173,28 +268,144 @@ export class LocalAccess {
     );
     if (!matches(record, pin)) return false;
     this.store.setItem(slot(profile), JSON.stringify({ ...record, failures: 0, until: 0 }));
-    this.granted = owner;
     return true;
   }
-  resetDemo() {
-    const { profile, record } = this.context();
-    check(profile === "demo", "Demo only");
+  private authorizePin(pin: string) {
+    this.authorized();
+    check(this.verify(pin), "Invalid PIN");
+    return this.context().owner;
+  }
+  private fileKey(owner: string) {
+    const slot = "noto.files." + owner;
+    let value = this.store.getItem(slot);
+    if (!value) {
+      value = bytesToHex(this.random());
+      this.store.setItem(slot, value);
+    }
+    return value;
+  }
+  preferences(update: Partial<Omit<vault.Options, "floor">>) {
+    this.authorized();
+    const { owner } = this.context();
+    const before = vault.options(this.db, owner);
+    vault.saveOptions(this.db, owner, { ...before, ...update, floor: before.floor });
+  }
+  attach(pin: string, id: string, bytes: Uint8Array) {
+    const owner = this.authorizePin(pin);
+    vault.attach(this.db, owner, this.fileKey(owner), id, bytes, this.random);
+  }
+  attachment(id: string) {
+    this.authorized();
+    const owner = this.context().owner;
+    return vault.attachment(this.db, owner, this.fileKey(owner), id);
+  }
+  previewImport(grid: exchange.Grid, map: exchange.Mapping) {
+    const book = this.authorized().read();
+    const result = exchange.previewImport(
+      grid,
+      map,
+      book,
+      this.today(),
+      exchange.imported(this.db, this.context().owner),
+    );
+    return { ...result, token: exchange.fingerprint(result) };
+  }
+  importRows(pin: string, grid: exchange.Grid, map: exchange.Mapping, token: string) {
+    const owner = this.authorizePin(pin);
+    return exchange.importRows(this.db, owner, grid, map, this.today(), token);
+  }
+  report(pin: string, currency: Currency) {
+    this.authorizePin(pin);
+    return exchange.exportRows(this.authorized().read(), this.today(), currency);
+  }
+  backup(pin: string) {
+    const owner = this.authorizePin(pin);
+    return vault.backup(this.db, owner, this.today(), this.fileKey(owner), this.random);
+  }
+  backupStatus() {
+    this.authorized();
+    const { owner } = this.context();
+    const saved = this.store.getItem("noto.verified." + owner);
+    if (!saved || !/^\d{1,15}:[a-f0-9]{64}$/.test(saved)) return null;
+    const [at, fingerprint] = saved.split(":");
+    return { checkedAt: Number(at), current: fingerprint === vault.localDigest(this.db, owner) };
+  }
+  previewRestore(bytes: Uint8Array, recovery: string) {
+    this.pendingRestore = undefined;
+    this.authorized();
+    const owner = this.context().owner;
+    check(this.sandbox, "Sandbox unavailable");
+    const { report, commit, matches, before } = vault.prepareRestore(
+      this.db,
+      owner,
+      this.fileKey(owner),
+      this.random,
+      this.sandbox,
+      bytes,
+      recovery,
+      this.day(this.context().profile),
+    );
+    const token = this.newId();
+    if (matches) {
+      this.store.setItem("noto.verified." + owner, this.now() + ":" + before);
+    } else {
+      this.pendingRestore = { token, commit };
+    }
+    return { ...report, token, matches };
+  }
+  restore(pin: string, token: string) {
+    this.authorizePin(pin);
+    check(this.pendingRestore && this.pendingRestore.token === token, "Invalid preview");
+    this.market?.stop();
+    this.market = undefined;
+    const plan = this.pendingRestore;
+    this.pendingRestore = undefined;
+    this.synchronizer?.stop();
+    plan.commit();
+    // Clear the previous profile's scheduled notifications even if the UI cannot reload.
+    void this.alerts?.sync(null, "id", false, null);
+  }
+  resetDemo(pin: string) {
+    this.receipts.clear();
+    const { profile, record, owner } = this.context();
+    check(profile === "demo" && this.verify(pin), "Demo only");
     this.lock();
+    void this.alerts?.sync(null, "id", false, null);
+    this.discard();
     eraseDemo(this.db, record.instance);
+    this.store.setItem("noto.files." + owner, "");
+    this.store.setItem("noto.verified." + owner, "");
     this.store.setItem(current, "");
     this.store.setItem(slot(profile), "");
   }
   private day(profile: Profile) {
     return profile === "demo" ? "2027-01-31" : bookingDay(new Date(this.now()).toISOString());
   }
+  routine(command: import("./routines").RoutineAction) {
+    this.authorized().routine(command, this.today(), this.now());
+  }
+  reconcile() {
+    this.routine({ action: "check" });
+    return this.summary();
+  }
   summary() {
-    const { profile, owner } = this.context();
+    const { owner } = this.context();
     check(owner === this.granted, "Locked");
     const snap = new Ledger(this.db, owner).snapshot();
     check(snap.book.accounts.length, "Missing data");
-    const day = this.day(profile);
+    const day = this.today();
     const activity = projectActivity(snap, day);
-    return { ...projectHome(snap.book, day), activity, recent: activity.rows.slice(0, 3) };
+    return {
+      ...projectHome(snap.book, day),
+      activity,
+      reviewedAt: this.now(),
+      settings: vault.options(this.db, owner),
+      cipherVersion: this.cipherVersion,
+      attachments: this.db
+        .getAllSync<{ event_id: string }>("SELECT event_id FROM attachments WHERE owner=?", owner)
+        .map((x) => x.event_id),
+      recent: activity.rows.slice(0, 3),
+    };
   }
   accounts(currency: Currency) {
     const { owner } = this.context();
@@ -214,13 +425,95 @@ export class LocalAccess {
   wallet(command: WalletCommand) {
     this.authorized().wallet(command, this.today());
   }
+  onlineSources?: Pick<Adapters, "IDX" | "gold">;
+  private onPricesChanged?: () => void;
+  listenPrices(changed: () => void) {
+    this.onPricesChanged = changed;
+    return () => {
+      if (this.onPricesChanged === changed) this.onPricesChanged = undefined;
+    };
+  }
+  onlinePrices() {
+    const { owner, profile } = this.context();
+    check(this.granted === owner, "Locked");
+    return !this.onlineSources || profile === "demo"
+      ? null
+      : this.store.getItem("noto.prices." + owner) === "on";
+  }
+  stopPrices() {
+    this.market?.stop();
+    this.market = undefined;
+  }
+  setOnlinePrices(enabled: boolean) {
+    check(this.onlinePrices() !== null, "Online prices unavailable");
+    this.store.setItem("noto.prices." + this.context().owner, enabled ? "on" : "off");
+    this.stopPrices();
+  }
   private prices() {
     const { owner } = this.context();
     check(this.granted === owner, "Locked");
-    return (this.market ??= new MarketService(this.db, owner, this.now, () => this.today()));
+    if (!this.market) {
+      const online = this.onlinePrices() === true;
+      this.market = new MarketService(
+        this.db,
+        owner,
+        this.now,
+        () => this.today(),
+        online ? { ...fixtures, ...this.onlineSources } : fixtures,
+        online ? 10000 : 4000,
+        online,
+      );
+    }
+    return this.market;
   }
-  refreshPrices(force = false, feed?: Feed) {
-    return this.prices().refresh(force, feed);
+  async refreshPrices(force = false, feed?: Feed) {
+    const service = this.prices();
+    const state = await service.refresh(force, feed);
+    check(service === this.market, "Market session changed");
+    if (this.onlinePrices() === true) {
+      const changed = this.applyCachedPrices(state, feed);
+      if (changed || feed === "IDX" || feed === "gold") this.onPricesChanged?.();
+    }
+    return state;
+  }
+  private applyCachedPrices(state: ReturnType<MarketService["read"]>, feed?: Feed) {
+    const ledger = this.authorized();
+    const day = this.today();
+    const book = ledger.read();
+    let changed = false;
+    for (const key of ["IDX", "gold"] as const) {
+      if (feed && feed !== key) continue;
+      for (const p of state[key].prices) {
+        if (
+          !p.provider ||
+          p.stale ||
+          !book.events.some((e) =>
+            key === "IDX"
+              ? e.kind === "stock" && e.ticker === p.symbol
+              : e.kind === "gold" && "weightMg" in e && e.brand + "." + e.weightMg === p.symbol,
+          )
+        )
+          continue;
+        try {
+          if (!eligiblePrice(book, day, p)) continue;
+          const quote = acceptedPrice(book, day, p, this.newId());
+          ledger.post(quote);
+          book.events.push(quote);
+          changed = true;
+        } catch {
+          state[key].status = "partial";
+        }
+      }
+    }
+    return changed;
+  }
+  private useExistingPrices(feed: "IDX" | "gold") {
+    // A new holding can use fresh quotes already downloaded without making another request.
+    try {
+      if (this.onlinePrices()) this.applyCachedPrices(this.marketState(), feed);
+    } catch {
+      // The position has already been saved. Price lookup is optional.
+    }
   }
   marketState() {
     return this.prices().read();
@@ -229,6 +522,7 @@ export class LocalAccess {
     const ledger = this.authorized();
     const verified = this.marketState()[p.feed].prices.find(
       (q) =>
+        q.provider === p.provider &&
         q.symbol === p.symbol &&
         p.sourceAt === q.sourceAt &&
         p.fetchedAt === q.fetchedAt &&
@@ -241,11 +535,47 @@ export class LocalAccess {
   setRate(date: string, rate: number) {
     this.authorized().post(manualRate(this.today(), date, rate, this.newId()));
   }
-  gold(event: GoldEntry) {
-    this.authorized().gold(event, this.today());
+  goldRecord(id: string, doc: vault.BullionRecord) {
+    const ledger = this.authorized();
+    check(
+      summarize(ledger.read(), this.today(), "IDR").gold.held.some((x) => x.buy.id === id),
+      "Missing purchase",
+    );
+    const owner = this.context().owner;
+    vault.saveRecord(this.db, owner, this.fileKey(owner), id, doc, this.random);
+  }
+  gold(event: GoldEntry, certificate?: string) {
+    const ledger = this.authorized();
+    const owner = this.context().owner;
+    const remove = event.action === "remove";
+    const id = event.action === "correct" || event.action === "remove" ? event.reference : event.id;
+    const record = remove
+      ? { certificate: "" }
+      : certificate !== undefined && (event.action === "opening" || event.action === "buy")
+        ? { certificate }
+        : null;
+    ledger.gold(
+      event,
+      this.today(),
+      record
+        ? () => vault.saveRecord(this.db, owner, this.fileKey(owner), id, record, this.random)
+        : undefined,
+    );
+    if (
+      event.action === "opening" ||
+      event.action === "buy" ||
+      event.action === "correct" ||
+      event.action === "rate"
+    )
+      this.useExistingPrices("gold");
   }
   stock(event: StockEntry) {
     this.authorized().stock(event, this.today());
+    if (
+      event.exchange === "IDX" &&
+      (event.action === "holding" || event.action === "watch" || event.action === "buy")
+    )
+      this.useExistingPrices("IDX");
   }
   credit(event: CreditEntry) {
     this.authorized().credit(event, this.today());
@@ -281,12 +611,17 @@ export class LocalAccess {
     ledger.shortcut(kind, id, event);
   }
   today() {
-    return this.day(this.context().profile);
+    const { profile, owner } = this.context();
+    const normal = this.day(profile);
+    if (!this.db.getAllSync("SELECT name FROM sqlite_master WHERE name='profile_options'").length)
+      return normal;
+    const floor = vault.options(this.db, owner).floor;
+    return floor && floor > normal ? floor : normal;
   }
   save(input: Input, edit?: Target) {
-    const { profile, owner } = this.context();
+    const { owner } = this.context();
     const { id, kind, amount, currency, account, note, category, merchant, tags, time } = input;
-    const today = this.day(profile);
+    const today = this.today();
     const date = calendarDay(input.date ?? today);
     check(
       date <= today && (!time || /^([01]\d|2[0-3]):[0-5]\d$/.test(time)),
@@ -295,6 +630,22 @@ export class LocalAccess {
     if (owner !== this.granted)
       check(!edit && (kind === "income" || kind === "expense") && !input.advance, "Locked");
     const ledger = new Ledger(this.db, owner);
+    if (input.scanned) {
+      check(
+        owner === this.granted && !edit && kind === "expense" && !!merchant?.trim(),
+        "Receipt requires review",
+      );
+      check(
+        !duplicateReceipt(ledger.read(), {
+          date,
+          amount,
+          currency,
+          merchant: merchant!,
+          category: "other",
+        }),
+        "Duplicate receipt",
+      );
+    }
     const before = edit ? this.transaction(ledger, edit.id) : null;
     if (owner !== this.granted) check(!input.fromFund, "Locked");
     const accounts = this.accounts(currency);

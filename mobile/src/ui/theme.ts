@@ -17,6 +17,7 @@ export const color = {
   progress: "#91A477",
   positive: "#397052",
   negative: "#A9442F",
+  holiday: "#B42318",
 };
 
 export const font = {

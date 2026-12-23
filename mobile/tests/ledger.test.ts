@@ -9,6 +9,9 @@ import { demoBook, demoOwner } from "../src/data/demo";
 import { Ledger, prepareDemo } from "../src/data/ledger";
 import { migrations, type Database } from "../src/data/schema";
 import { LocalAccess } from "../src/data/access";
+import { initialMapping } from "../src/data/exchange";
+import { workbook, table, printable } from "../src/data/workbook";
+import { strToU8, strFromU8, unzipSync } from "fflate";
 import { activityMonth } from "../src/data/activity";
 import { randomBytes, randomUUID } from "node:crypto";
 
@@ -427,7 +430,7 @@ it("migrates a locked v3 demo before quick input without losing shortcuts or cha
   const before = first.summary().wallet;
   first.lock();
   db.execSync(
-    "DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=3",
+    "DROP TABLE attachments; DROP TABLE profile_options; DROP TABLE occurrences; DROP TABLE reminder_state; DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=3",
   );
   file.close();
   open();
@@ -643,15 +646,15 @@ it("limits locked writes to new input and separates fresh, guided and demo data"
   expect(() => app.save(input)).toThrow();
   app.enroll("fresh", app.challenge(pin), pin);
   expect(app.summary().cash).toBe(0);
-  expect(() => app.resetDemo()).toThrow();
+  expect(() => app.resetDemo(pin)).toThrow();
   app.logout();
   app.enroll("demo", app.challenge(pin), pin);
   // Simulate an existing Phase 05 database before the first unlock after upgrading.
   app.lock();
   db.execSync(
-    "DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; DROP TABLE shortcuts; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=2",
+    "DROP TABLE attachments; DROP TABLE profile_options; DROP TABLE occurrences; DROP TABLE reminder_state; DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; DROP TABLE shortcuts; ALTER TABLE accounts DROP COLUMN archived; ALTER TABLE accounts DROP COLUMN type; PRAGMA user_version=2",
   );
-  app.resetDemo();
+  app.resetDemo(pin);
   expect(db.getAllSync("PRAGMA user_version")).toEqual([{ user_version: migrations.length }]);
   expect(app.active()).toBeNull();
   expect(app.select("guided")).toBe(true);
@@ -742,6 +745,15 @@ it("keeps the demo on reopen and scopes reset to the synthetic owner", () => {
   ).toThrow();
   expect(snapshot().cash).toBe(10_000_000);
   expect(new Ledger(db, demoOwner).version("income")).toBe(0);
+});
+
+it("rolls back an upgrade with broken references and retains the original rows", () => {
+  start();
+  db.execSync("PRAGMA foreign_keys=OFF; DELETE FROM accounts WHERE owner='alice'; DROP TABLE attachments; DROP TABLE profile_options; PRAGMA user_version=7");
+  expect(() => new Ledger(db, "alice")).toThrow("Database integrity failed");
+  expect(db.getAllSync("PRAGMA user_version")).toEqual([{ user_version: 7 }]);
+  expect(db.getAllSync("SELECT event_id FROM journal")).toEqual([{ event_id: opening.id }]);
+  expect(db.getAllSync("SELECT name FROM sqlite_master WHERE name='attachments'")).toEqual([]);
 });
 
 it("upgrades an older file, preserves its rows on migration failure and rejects future schemas", () => {
@@ -1168,7 +1180,7 @@ it("upgrades a v4 portfolio and applies only confirmed, matching demo prices wit
     fee: 0,
   });
   db.execSync(
-    "DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; PRAGMA user_version=4",
+    "DROP TABLE attachments; DROP TABLE profile_options; DROP TABLE occurrences; DROP TABLE reminder_state; DROP TABLE monthly_snapshots; DROP TABLE market_price; DROP TABLE market_feed; PRAGMA user_version=4",
   );
   expect(app.summary().wallet.gold.missing).toBe(1);
   const data = await app.refreshPrices();
@@ -1261,7 +1273,7 @@ it("erases demo price caches on reset and never exposes a previous profile's dat
   app.enroll("demo", app.challenge(pin), pin);
   await app.refreshPrices();
   expect(db.getAllSync("SELECT * FROM market_price").length).toBeGreaterThan(0);
-  app.resetDemo();
+  app.resetDemo(pin);
   expect(db.getAllSync("SELECT * FROM market_price")).toEqual([]);
   expect(db.getAllSync("SELECT * FROM market_feed")).toEqual([]);
 });
@@ -1312,7 +1324,9 @@ it("migrates v5 and refreshes private snapshots after corrections and refunds", 
   const app = device().load();
   const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
   app.enroll("demo", app.challenge(pin), pin);
-  db.execSync("DROP TABLE monthly_snapshots; PRAGMA user_version=5");
+  db.execSync(
+    "DROP TABLE attachments; DROP TABLE profile_options; DROP TABLE occurrences; DROP TABLE reminder_state; DROP TABLE monthly_snapshots; PRAGMA user_version=5",
+  );
   const month = "2027-01";
   const expense = {
     kind: "expense",
@@ -1361,6 +1375,372 @@ it("migrates v5 and refreshes private snapshots after corrections and refunds", 
   expect(() => app.savedMonth(month, "IDR")).toThrow();
   app.unlock(pin);
   expect(app.savedMonth(month, "IDR")).toBe(JSON.stringify(live));
-  app.resetDemo();
+  app.resetDemo(pin);
   expect(db.getAllSync("SELECT * FROM monthly_snapshots")).toHaveLength(0);
+});
+
+it("posts missed subscriptions once after offline restart and preserves the monthly anchor", () => {
+  const clock = device();
+  clock.setDay("2027-01-01");
+  const app = clock.load();
+  const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
+  app.enroll("guided", app.challenge(pin), pin, { name: "Bank", amount: 1000000 });
+  const rule = {
+    id: "music",
+    name: "Music",
+    kind: "expense",
+    category: "other",
+    currency: "IDR",
+    account: "cash",
+    amount: 50000,
+    mode: "auto",
+    first: "2027-01-31",
+    frequency: "monthly",
+  } as const;
+  app.routine({ action: "save", rule });
+  expect(app.summary().wallet).toMatchObject({
+    cash: 1000000,
+    debt: 0,
+    reserve: 0,
+    netWorth: 1000000,
+    actualSpending: 0,
+    monthlyExpense: 0,
+    cashFlow: 0,
+  });
+  app.lock();
+  clock.setDay("2027-03-31");
+  const restart = clock.load();
+  expect(() => restart.routine({ action: "check" })).toThrow();
+  restart.unlock(pin);
+  restart.routine({ action: "check" });
+  restart.routine({ action: "check" });
+  const { wallet, activity } = restart.summary();
+  expect(wallet).toMatchObject({
+    cash: 850000,
+    debt: 0,
+    reserve: 0,
+    netWorth: 850000,
+    actualSpending: 50000,
+    monthlyExpense: 50000,
+    cashFlow: -50000,
+  });
+  expect(activity.rows.map((r) => r.event.date)).toEqual([
+    "2027-03-31",
+    "2027-02-28",
+    "2027-01-31",
+  ]);
+});
+
+const routineRule = {
+  id: "stream",
+  name: "Stream",
+  kind: "expense",
+  category: "other",
+  currency: "IDR",
+  account: "bank-a",
+  amount: 75000,
+  mode: "confirm",
+  first: "2027-01-31",
+  frequency: "monthly",
+} as const;
+function scheduleProfile() {
+  const clock = device();
+  const app = clock.load();
+  const pin = randomUUID().replace(/\D/g, "").padEnd(6, "0").slice(0, 6);
+  app.enroll("demo", app.challenge(pin), pin);
+  return { app, clock, pin };
+}
+it("keeps manual and scheduled entries separate from a reminder, even on duplicate taps", () => {
+  const { app, pin } = scheduleProfile();
+  db.execSync(
+    "DROP TABLE reminder_state; DROP TABLE attachments; DROP TABLE profile_options; DROP TABLE occurrences; PRAGMA user_version=6",
+  );
+  app.routine({ action: "toggle", topic: "subscriptionAlerts", enabled: true });
+  app.routine({ action: "save", rule: routineRule });
+  const before = app.summary().wallet;
+  app.routine({ action: "check" });
+  expect(app.summary().wallet).toEqual(before);
+  const input = { ...routineRule, id: "typed", merchant: "Stream" };
+  app.save(input);
+  app.routine({ action: "save", rule: { ...routineRule, mode: "auto" }, version: 1 });
+  const target = { id: "stream", version: 2 };
+  expect(() => app.routine({ action: "post", ...target })).toThrow();
+  const match = { action: "manual", ...target, eventId: "input.typed" } as const;
+  app.routine(match);
+  expect(() => app.routine(match)).toThrow();
+  expect(app.reconcile().cash).toBe(before.cash - 75000);
+  expect(app.summary().activity.reminders.schedules[0].last?.status).toBe("manual");
+  expect(db.getAllSync("SELECT * FROM occurrences")).toHaveLength(1);
+  app.resetDemo(pin);
+  expect(db.getAllSync("SELECT * FROM occurrences")).toHaveLength(0);
+  expect(db.getAllSync("SELECT * FROM reminder_state")).toHaveLength(0);
+});
+it("snoozes, edits, skips and cancels without moving prior entries or repeating a reversal", () => {
+  const { app, clock } = scheduleProfile();
+  const id = routineRule.id;
+  app.routine({ action: "save", rule: routineRule });
+  app.routine({ action: "snooze", id, version: 1 });
+  expect(() => app.routine({ action: "post", id, version: 2 })).toThrow();
+  clock.setDay("2027-03-02");
+  app.routine({ action: "post", id, version: 2 });
+  expect(() => app.routine({ action: "post", id, version: 2 })).toThrow();
+  expect(() => app.save({ ...routineRule, id: "retry", merchant: "Stream" })).toThrow();
+  const row = app.summary().activity.rows.find((r) => r.event.merchant === "Stream")!;
+  app.remove(row);
+  expect(app.reconcile().cash).toBe(28000000);
+  expect(app.summary().activity.reminders.schedules[0].next).toBe("2027-02-28");
+  app.routine({ action: "save", rule: { ...routineRule, amount: 18000 }, version: 3 });
+  app.routine({ action: "cancel", id, version: 4 });
+  expect(() => app.routine({ action: "save", rule: routineRule, version: 5 })).toThrow();
+  app.routine({ action: "save", rule: { ...routineRule, id: "second", frequency: "weekly" } });
+  app.routine({ action: "skip", id: "second", version: 1 });
+  const state = app.reconcile().activity.reminders;
+  expect(state.schedules[0].cancelled).toBe(true);
+  expect(state.schedules[1]).toMatchObject({ next: "2027-02-07", last: { status: "skipped" } });
+});
+it("rolls back the cursor and journal together and pauses unfunded schedules", () => {
+  const { app } = scheduleProfile();
+  const before = app.summary().wallet;
+  db.execSync(
+    "CREATE TRIGGER stop_occurrence BEFORE INSERT ON occurrences BEGIN SELECT RAISE(ABORT,'test'); END",
+  );
+  expect(() => app.routine({ action: "save", rule: { ...routineRule, mode: "auto" } })).toThrow();
+  expect(app.summary().wallet).toEqual(before);
+  expect(app.summary().activity.reminders.schedules).toEqual([]);
+  db.execSync("DROP TRIGGER stop_occurrence");
+  app.routine({ action: "save", rule: { ...routineRule, mode: "auto", amount: 90000000 } });
+  expect(app.reconcile().wallet).toEqual(before);
+  app.routine({
+    action: "save",
+    rule: { ...routineRule, mode: "auto", kind: "income", amount: 25000 },
+    version: 1,
+  });
+  expect(app.reconcile().cash).toBe(before.cash + 25000);
+});
+
+it("tracks verified files separately from local saves across reopen, lock and profile switch", () => {
+  const { app, clock, pin } = scheduleProfile();
+  app.sandbox = memoryDb;
+  app.preferences({ name: "Test" });
+  const archive = app.backup(pin);
+  expect(app.backupStatus()).toBeNull();
+  expect(() => app.previewRestore(archive.bytes, "0".repeat(64))).toThrow();
+  expect(app.backupStatus()).toBeNull();
+  const same = app.previewRestore(archive.bytes, archive.key);
+  expect(same.matches).toBe(true);
+  expect(() => app.restore(pin, same.token)).toThrow();
+  const status = app.backupStatus();
+  expect(status).toEqual({ checkedAt: Date.parse("2027-03-01T00:00:00Z"), current: true });
+  expect([...clock.values.values()].join("")).not.toContain(archive.key);
+  app.lock();
+  expect(() => app.backupStatus()).toThrow();
+  file.close();
+  open();
+  const next = clock.load();
+  next.sandbox = memoryDb;
+  next.unlock(pin);
+  expect(next.summary().settings.name).toBe("Test");
+  expect(next.backupStatus()).toEqual(status);
+  next.preferences({ name: "Changed" });
+  expect(next.backupStatus()?.current).toBe(false);
+  expect(next.previewRestore(archive.bytes, archive.key).matches).toBe(false);
+  expect(next.summary().settings.name).toBe("Changed");
+  next.logout();
+  next.enroll("fresh", next.challenge(pin), pin);
+  expect(next.backupStatus()).toBeNull();
+});
+
+it("restores a private demo in a new sandbox without changing the original on failure", () => {
+  const { app, pin } = scheduleProfile();
+  app.sandbox = memoryDb;
+  const date = app.today();
+  app.wallet({
+    id: "br",
+    action: "open",
+    type: "rdn",
+    currency: "IDR",
+    date,
+    amount: 500000,
+    name: "Broker",
+  });
+  app.stock({
+    kind: "stock",
+    id: "stock",
+    action: "buy",
+    exchange: "IDX",
+    ticker: "SYNT",
+    currency: "IDR",
+    date,
+    price: 1000,
+    units: 100000000,
+    amount: 100000,
+    fee: 0,
+    tax: 0,
+    account: "br",
+    fx: 10000,
+  });
+  const opening = {
+    kind: "stock",
+    action: "holding",
+    exchange: "IDX",
+    currency: "IDR",
+    id: "initial-idx",
+    broker: "br",
+    ticker: "DEMO",
+    date,
+    lots: 2,
+    averageHundredths: 125050,
+    amount: 0,
+  } as const;
+  const cashBefore = app.summary().cash;
+  app.stock(opening);
+  app.stock(opening);
+  expect(app.summary().cash).toBe(cashBefore);
+  const picture = strToU8("synthetic attachment");
+  app.attach(pin, "stock", picture);
+  app.preferences({
+    name: "Sample",
+    language: "id",
+    labels: { food: { label: "Meals", icon: "food", archived: false } },
+  });
+  app.saveMonth("2027-01", "IDR");
+  const snapshot = app.savedMonth("2027-01", "IDR");
+  app.routine({ action: "toggle", topic: "dailyRecap", enabled: true });
+  app.routine({ action: "save", rule: { ...routineRule, first: "2027-02-02", mode: "auto" } });
+  app.routine({ action: "jumatBerkah", enabled: true, time: "11:30" });
+  const source = app.summary();
+  const archive = app.backup(pin);
+  const wrapped = db.getAllSync<{ body: string }>("SELECT body FROM attachments")[0].body;
+  expect(app.previewRestore(archive.bytes, archive.key).matches).toBe(true);
+  expect(app.backupStatus()?.current).toBe(true);
+  expect(wrapped).not.toContain("synthetic attachment");
+  expect(strFromU8(archive.bytes)).not.toContain("SYNT");
+  app.logout();
+  app.enroll("fresh", app.challenge(pin), pin);
+  const sync = jest.fn(async () => "alertsOff" as const);
+  app.alerts = { listen: () => () => {}, sync };
+  app.routine({ action: "jumatBerkah", enabled: true, time: "09:00" });
+  const before = app.summary().wallet;
+  expect(() => app.previewRestore(archive.bytes, "0".repeat(64))).toThrow();
+  expect(app.summary().wallet).toEqual(before);
+  const corrupt = archive.bytes.slice();
+  corrupt[corrupt.length - 1] = corrupt.at(-1) === 48 ? 49 : 48;
+  expect(() => app.previewRestore(corrupt, archive.key)).toThrow();
+  const stale = app.previewRestore(archive.bytes, archive.key);
+  app.preferences({ name: "Changed" });
+  expect(() => app.restore(pin, stale.token)).toThrow("Target has changed");
+  expect(app.summary().settings.name).toBe("Changed");
+  const interrupted = app.previewRestore(archive.bytes, archive.key);
+  db.execSync(
+    "CREATE TRIGGER halt_restore BEFORE INSERT ON journal BEGIN SELECT RAISE(ABORT,'interrupted'); END",
+  );
+  expect(() => app.restore(pin, interrupted.token)).toThrow();
+  expect(app.summary().wallet).toEqual(before);
+  db.execSync("DROP TRIGGER halt_restore");
+  const preview = app.previewRestore(archive.bytes, archive.key);
+  expect(preview.count).toBe(source.activity.book.events.length);
+  expect(sync).not.toHaveBeenCalled();
+  app.restore(pin, preview.token);
+  expect(sync).toHaveBeenCalledWith(null, "id", false, null);
+  expect(app.summary().activity.book.events).toEqual(source.activity.book.events);
+  expect(summarize(app.summary().activity.book, source.day, "IDR")).toEqual(source.wallet);
+  expect(app.summary().cash).toBe(source.cash);
+  expect(app.summary().wallet.stocks.positions[0].units).toBe(100000000);
+  expect(app.summary().wallet.stocks.positions.find((p) => p.ticker === "DEMO")).toMatchObject({
+    cost: 250100,
+    value: 250100,
+    priced: false,
+    units: 200000000,
+    account: "br",
+  });
+  expect(app.summary().wallet.reserve).toBe(source.wallet.reserve);
+  expect(app.summary().settings.labels.food?.label).toBe("Meals");
+  expect(app.savedMonth("2027-01", "IDR")).toBe(snapshot);
+  expect(app.summary().activity.reminders).toMatchObject({
+    enabled: [],
+    jumatBerkah: { enabled: false, time: "11:30" },
+    schedules: [{ rule: { mode: "confirm" } }],
+  });
+  expect(app.attachment("stock")).toEqual(picture);
+  expect(
+    db.getAllSync<{ body: string }>("SELECT body FROM attachments ORDER BY rowid")[1].body,
+  ).not.toBe(wrapped);
+  expect(() => app.restore(pin, preview.token)).toThrow();
+  app.logout();
+  app.select("demo");
+  app.unlock(pin);
+  expect(app.summary().wallet).toEqual(source.wallet);
+  app.lock();
+  expect(() => app.previewRestore(archive.bytes, archive.key)).toThrow();
+  expect(() => app.attachment("stock")).toThrow();
+  expect(() => app.backup(pin)).toThrow();
+  expect(() => app.report(pin, "IDR")).toThrow();
+});
+
+function memoryDb() {
+  const conn = new DatabaseSync(":memory:");
+  return {
+    isInTransactionSync: () => conn.isTransaction,
+    execSync: (sql: string) => conn.exec(sql),
+    runSync: (sql: string, ...args: (string | number | null)[]) => conn.prepare(sql).run(...args),
+    getAllSync: <T>(sql: string, ...args: (string | number | null)[]) =>
+      conn.prepare(sql).all(...args) as T[],
+    closeSync: () => conn.close(),
+  };
+}
+
+it("deduplicates mapped CSV and XLSX rows across retries and aborts partial batches", () => {
+  const { app, pin } = scheduleProfile();
+  const headers = ["when", "kind", "amount", "currency", "account", "category", "merchant"];
+  const a = ["2027-01-18", "expense", "71000", "IDR", "Bank A", "food", "Juice"];
+  const b = ["2027-01-18", "income", "1.25", "USD", "USD", "salary", "Demo"];
+  const csv = table(strToU8([headers, a, b, a].map((r) => r.join(",")).join("\n")), "csv");
+  const map = { ...initialMapping(headers), date: 0 };
+  const preview = app.previewImport(csv, map);
+  expect(preview.errors).toEqual([]);
+  expect(preview.entries).toHaveLength(2);
+  expect(preview.duplicates).toEqual([4]);
+  const before = app.summary().wallet;
+  const bad = { ...csv, rows: [a, [...b.slice(0, 3), "EUR", ...b.slice(4)]] };
+  const invalid = app.previewImport(bad, map);
+  expect(invalid.errors).toEqual([{ row: 3, reason: "badCurrency" }]);
+  expect(() => app.importRows(pin, bad, map, invalid.token)).toThrow();
+  db.execSync(
+    "CREATE TRIGGER halt_csv BEFORE INSERT ON journal WHEN NEW.currency='USD' BEGIN SELECT RAISE(ABORT,'bad'); END",
+  );
+  expect(() => app.importRows(pin, csv, map, preview.token)).toThrow();
+  expect(app.summary().wallet).toEqual(before);
+  db.execSync("DROP TRIGGER halt_csv");
+  expect(app.importRows(pin, csv, map, preview.token)).toBe(2);
+  const sheet = table(workbook([headers, a, b]), "xlsx");
+  const again = app.previewImport(sheet, map);
+  expect(again.errors).toEqual([]);
+  expect(again.duplicates).toEqual([2, 3]);
+  expect(app.importRows(pin, sheet, map, again.token)).toBe(0);
+  expect(app.summary().wallet).toMatchObject({
+    cash: before.cash - 71000,
+    actualSpending: before.actualSpending + 71000,
+    monthlyExpense: before.monthlyExpense + 71000,
+    cashFlow: before.cashFlow - 71000,
+    netWorth: before.netWorth - 71000,
+    debt: before.debt,
+    reserve: before.reserve,
+  });
+  expect(summarize(app.summary().activity.book, app.today(), "USD").cash).toBe(125);
+  expect(app.report(pin, "IDR")).toContainEqual(["Net worth", String(before.netWorth - 71000), ""]);
+  expect(app.report(pin, "USD")).toContainEqual(["Cash in", "1.25"]);
+  const report = workbook(app.report(pin, "IDR"), true);
+  expect(strFromU8(unzipSync(report)["xl/worksheets/sheet1.xml"])).toContain(
+    '<c r="B6" t="n"><v>-71000</v></c>',
+  );
+  app.lock();
+  expect(() => app.previewImport(csv, map)).toThrow();
+});
+it("encodes spreadsheet formulas as literal text and escapes report HTML", () => {
+  const rows = [["Name"], [" =1+2"], ["@Example"], ["<script>alert(1)</script>"]];
+  const book = workbook(rows);
+  const xml = strFromU8(unzipSync(book)["xl/worksheets/sheet1.xml"]);
+  expect(xml).not.toContain("<f>");
+  expect(table(book, "xlsx").rows[0][0]).toBe("' =1+2");
+  expect(printable(rows)).not.toContain("<script>");
 });

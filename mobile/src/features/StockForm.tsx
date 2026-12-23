@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { stockNumber } from "../ui/copy";
 import { type StockEntry, market, shareScale } from "../../../shared/finance";
-import { type StockDraft, stockEntry, previewStock } from "../data/stocks";
+import { type StockDraft, averageHundredths, stockEntry, previewStock } from "../data/stocks";
 import { useAccess } from "../ui/access";
 import { Sheet } from "../ui/Sheet";
 import { type StockPanel } from "../ui/session";
@@ -23,7 +23,7 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
     currency,
     ticker: ticker ?? "",
     action: panel.action ?? "buy",
-    account: brokers[0]?.id ?? "",
+    account: brokers.length === 1 || usd ? (brokers[0]?.id ?? "") : "",
     fee: "",
     tax: "",
     fx: "",
@@ -43,6 +43,9 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
     fail("");
   };
   const { action } = d;
+  const saving = useRef(false);
+  const holding = action === "holding";
+  const dedicated = panel.action === "holding";
   const trade = action === "buy" || action === "sell";
   const settlement = trade || action === "dividend";
   const quote = action === "quote";
@@ -57,10 +60,32 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
   const field = (
     key: "quantity" | "price" | "target" | "tax" | "fee" | "index" | "fx",
     label: string,
-  ) => (
-    <Field label={label} value={d[key]} set={(s) => update({ [key]: s })} decimal maxLength={20} />
-  );
+  ) => {
+    const idrMoney =
+      !usd && (key === "price" || key === "target" || key === "tax" || key === "fee");
+    return (
+      <Field
+        label={label}
+        value={d[key]}
+        set={(s) => update({ [key]: s })}
+        formatIdr={idrMoney}
+        decimal={!idrMoney}
+        maxLength={idrMoney ? 15 : 20}
+      />
+    );
+  };
+  function averagePreview() {
+    try {
+      return "Rp" + stockNumber(averageHundredths(d.price) / 100, "id");
+    } catch {
+      return t.invalidAmount;
+    }
+  }
   function check() {
+    if ((holding || settlement) && !d.account) {
+      fail(t.selectBroker);
+      return;
+    }
     try {
       const event = stockEntry(d);
       const next = previewStock(book, event, day);
@@ -72,11 +97,13 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
       fail(
-        message === "Insufficient shares" || message === "No holding for dividend"
-          ? t.lowShares
-          : message === "Insufficient RDN balance"
-            ? t.lowRdn
-            : t.stockCheck,
+        message === "Position already recorded"
+          ? t.holdingExists
+          : message === "Insufficient shares" || message === "No holding for dividend"
+            ? t.lowShares
+            : message === "Insufficient RDN balance"
+              ? t.lowRdn
+              : t.stockCheck,
       );
     }
   }
@@ -99,6 +126,19 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
           {t[key]} · {e.exchange} · {e.ticker}
         </Text>
         <Text style={ui.body}>{e.date}</Text>
+        {e.action === "holding" && (
+          <>
+            <Line label={t.stockBroker} value={ctx.name(e.broker)} />
+            <Line
+              label={t.lots}
+              value={stockNumber(e.lots, ctx.language)}
+              hint={stockNumber(e.lots * 100, ctx.language) + " " + t.units.toLowerCase()}
+            />
+            <Line label={t.avgCost} value={averagePreview()} />
+            <Line label={t.invested} value={money(e.lots * e.averageHundredths)} />
+            <Text style={ui.body}>{t.holdingHint}</Text>
+          </>
+        )}
         {"account" in e && <Line label={t.broker} value={ctx.name(e.account)} />}
         {"units" in e && (
           <Line label={t.units} value={stockNumber(e.units / shareScale, ctx.language)} />
@@ -143,8 +183,11 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
           title={t.saveStock}
           run={() => {
             try {
+              if (saving.current) return;
+              saving.current = true;
               access.stock(e);
             } catch {
+              saving.current = false;
               fail(t.stockCheck);
             }
           }}
@@ -153,8 +196,8 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
     );
   }
   return (
-    <Sheet title={t.recordStock} onBack={back}>
-      {!ticker && (
+    <Sheet title={dedicated ? t.addHolding : t.recordStock} onBack={back}>
+      {!ticker && !dedicated && (
         <Choice
           options={[
             ["IDR", "IDX · IDR"],
@@ -164,8 +207,12 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
           value={currency}
           select={(c) =>
             c === "gold"
-              ? show({ gold: "buy" })
-              : show({ ...panel, currency: c === "USD" ? "USD" : "IDR", action })
+              ? show({ gold: "choose" })
+              : show({
+                  ...panel,
+                  currency: c === "USD" ? "USD" : "IDR",
+                  action: holding ? "buy" : action,
+                })
           }
         />
       )}
@@ -174,24 +221,30 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
           {market(currency)} · {ticker}
         </Text>
       )}
-      <Choice
-        options={(["buy", "sell", "dividend", "quote", "split", "watch", "journal"] as const).map(
-          (k) => [k, k === "split" ? t.stockSplit : t[k]],
-        )}
-        value={action}
-        select={(a) =>
-          a !== action &&
-          update({
-            action: a as StockDraft["action"],
-            price: "",
-            quantity: "",
-            fee: "",
-            tax: "",
-            watched: true,
-          })
-        }
-      />
-      {settlement && !brokers.length ? (
+      {!dedicated && (
+        <Choice
+          options={(
+            ["holding", "buy", "sell", "dividend", "quote", "split", "watch", "journal"] as const
+          )
+            .filter((k) => !usd || k !== "holding")
+            .map((k) => [k, k === "split" ? t.stockSplit : t[k]])}
+          value={action}
+          select={(a) =>
+            a !== action &&
+            update({
+              action: a as StockDraft["action"],
+              lots: !usd,
+              price: "",
+              quantity: "",
+              fee: "",
+              tax: "",
+              watched: true,
+            })
+          }
+        />
+      )}
+      {holding && <Text style={ui.body}>{t.holdingHint}</Text>}
+      {(holding || settlement) && !brokers.length ? (
         <View style={{ gap: 12 }}>
           <Text style={ui.body}>{t.brokerHint}</Text>
           <Action
@@ -219,19 +272,39 @@ export function StockForm({ ctx, panel }: { ctx: Context; panel: StockPanel }) {
               maxLength={8}
             />
           )}
-          {settlement && (
+          {(holding || settlement) && (
             <Choice
-              label={t.broker}
+              label={holding ? t.stockBroker : t.broker}
               options={brokers.map((a) => [
                 a.id,
-                a.name + " · " + money(summary.balances.get(a.id)!),
+                holding ? a.name : a.name + " · " + money(summary.balances.get(a.id)!),
               ])}
               value={d.account}
               select={(account) => update({ account })}
             />
           )}
+          {holding && (
+            <>
+              <Field
+                label={t.lots}
+                value={d.quantity}
+                set={(quantity) => update({ quantity })}
+                decimal
+                maxLength={12}
+              />
+              <Text style={ui.body}>{t.lotHint}</Text>
+              <Field
+                label={t.avgInput}
+                value={d.price}
+                set={(price) => update({ price })}
+                decimal
+                maxLength={32}
+              />
+              {!!d.price && <Text style={ui.amount}>{averagePreview()}</Text>}
+            </>
+          )}
           {action !== "watch" && (
-            <Field label={t.dateHint} value={d.date} set={(date) => update({ date })} />
+            <Field temporal="date" label={t.dateHint} value={d.date} set={(date) => update({ date })} />
           )}
           {usd && (settlement || quote || action === "watch") && (
             <Text style={ui.body}>{t.fractionHint}</Text>

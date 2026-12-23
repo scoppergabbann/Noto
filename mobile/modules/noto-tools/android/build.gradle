@@ -1,0 +1,19 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'expo.modules.noto'
+version = '1.0.0'
+android {
+  namespace "expo.modules.noto"
+}
+dependencies {
+  debugImplementation "androidx.credentials:credentials:1.5.0"
+  debugImplementation "androidx.credentials:credentials-play-services-auth:1.5.0"
+  debugImplementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"
+  debugImplementation "com.google.mlkit:text-recognition:16.0.1"
+  debugImplementation "androidx.camera:camera-camera2:1.4.2"
+  debugImplementation "androidx.camera:camera-lifecycle:1.4.2"
+  debugImplementation "androidx.camera:camera-view:1.4.2"
+  debugImplementation "androidx.activity:activity-ktx:1.10.1"
+}

@@ -81,6 +81,27 @@ export const migrations = [
      owner TEXT NOT NULL, month TEXT NOT NULL, currency TEXT NOT NULL CHECK(currency IN ('IDR','USD')),
      report TEXT NOT NULL, PRIMARY KEY(owner,month,currency)
    );`,
+  `CREATE TABLE reminder_state (
+      owner TEXT PRIMARY KEY, data TEXT NOT NULL
+    );
+    CREATE TABLE occurrences (
+      owner TEXT NOT NULL, rule TEXT NOT NULL, due TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('posted','skipped','manual')), event_id TEXT,
+      PRIMARY KEY(owner,rule,due), UNIQUE(owner,event_id)
+    );`,
+  `CREATE TABLE profile_options(owner TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE attachments(owner TEXT NOT NULL,event_id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(owner,event_id));`,
+  // The queue is coalesced per owner. Dirty and the underlying write commit together.
+  `CREATE TABLE IF NOT EXISTS sync_queue(
+      owner TEXT PRIMARY KEY, subject TEXT NOT NULL, device TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 1,
+      base INTEGER NOT NULL DEFAULT 0, baseline TEXT, op TEXT, sent TEXT, checked INTEGER,
+      CHECK((op IS NULL)=(sent IS NULL))
+    );` + ["journal","accounts","allocations","budgets"].flatMap(table =>
+      ["INSERT","UPDATE","DELETE"].map(action =>
+        `CREATE TRIGGER IF NOT EXISTS sync_${table}_${action} AFTER ${action} ON ${table}
+         BEGIN UPDATE sync_queue SET dirty=1 WHERE owner=${action==="DELETE"?"OLD":"NEW"}.owner; END;`
+      )).join("\n"),
 ] as const;
 
 export function migrate(db: Database) {
@@ -93,6 +114,13 @@ export function migrate(db: Database) {
     for (let i = version; i < migrations.length; i++) {
       db.execSync(migrations[i]);
       db.execSync("PRAGMA user_version=" + (i + 1));
+    }
+    if (version < migrations.length) {
+      check(
+        db.getAllSync<{ quick_check: string }>("PRAGMA quick_check")[0]?.quick_check === "ok" &&
+          !db.getAllSync("PRAGMA foreign_key_check").length,
+        "Database integrity failed",
+      );
     }
   });
 }

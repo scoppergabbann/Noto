@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { AccessContext } from "./access";
 import { AccessibilityInfo } from "react-native";
 import { dictionary, type Currency, type Language } from "./copy";
 
@@ -47,17 +48,33 @@ export type StockPanel = {
   from?: "overview" | "holdings" | "watchlist";
 };
 export type GoldPanel = {
-  gold: "overview" | "inventory" | "history" | "detail" | "buy" | "sell" | "quote" | "goal";
+  gold:
+    | "overview"
+    | "inventory"
+    | "history"
+    | "detail"
+    | "choose"
+    | "opening"
+    | "buy"
+    | "sell"
+    | "quote"
+    | "goal";
   id?: string;
   from?: "inventory" | "history" | "overview";
 };
 export type Panel =
+  | { bullion: string }
+  | "idx"
+  | { scan: import("../data/receipts").Result | null }
   | { market: import("../data/market").Feed }
   | GoldPanel
   | StockPanel
   | CreditPanel
   | WalletPanel
   | TransactionPanel
+  | "settings"
+  | "files"
+  | "reminders"
   | "profile"
   | "privacy"
   | "saved"
@@ -79,7 +96,7 @@ type Session = {
 const SessionContext = createContext<Session | null>(null);
 
 export function DemoSession({ children }: { children: ReactNode }) {
-  const [language, setLanguage] = useState<Language>("en");
+  const [language, setLanguage] = useState<Language>("id");
   const [currency, setCurrency] = useState<Currency>("IDR");
   const [panel, show] = useState<Panel | null>(null);
   const [reducedMotion, setReducedMotion] = useState(true);
@@ -109,5 +126,18 @@ export function DemoSession({ children }: { children: ReactNode }) {
 export function useDemo() {
   const session = useContext(SessionContext);
   if (!session) throw new Error("Missing DemoSession");
-  return { ...session, t: dictionary[session.language] };
+  const access = useContext(AccessContext);
+  const labels = access?.totals?.settings?.labels;
+  const base = dictionary[session.language];
+  const t = labels
+    ? {
+        ...base,
+        ...Object.fromEntries(
+          Object.entries(labels)
+            .filter(([, v]) => v.label)
+            .map(([k, v]) => [k, v.label]),
+        ),
+      }
+    : base;
+  return { ...session, t };
 }

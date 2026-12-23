@@ -1,9 +1,18 @@
-import { View, Text, TextInput, StyleSheet, useWindowDimensions } from "react-native";
+import { useRef, useState } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  type TextInputProps,
+  StyleSheet,
+  useWindowDimensions,
+} from "react-native";
 import { Button } from "../ui/components";
 import { Icon, type SymbolName } from "../ui/Art";
 import { color, ui } from "../ui/theme";
 import { useDemo } from "../ui/session";
 import { formatMoney } from "../ui/copy";
+import { applyIdrEdit, formatIdrInput, MAX_IDR_DIGITS } from "../ui/moneyInput";
 import type { Access } from "../ui/access";
 import { summarize, type Currency, type Fund } from "../../../shared/finance";
 
@@ -115,11 +124,82 @@ export function Choice({
     </View>
   );
 }
+export function PortfolioAdd({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Button accessibilityLabel={label} onPress={onPress}>
+      <View style={styles.addIcon}>
+        <Icon name="plus" size={19} tint={color.cream} />
+      </View>
+    </Button>
+  );
+}
+
+type Temporal = "date" | "time";
+
+export function formatTemporal(text: string, kind: Temporal) {
+  const digits = text.replace(kind === "date" ? /-/g : /:/g, "");
+  if (!/^[0-9]*$/.test(digits)) return text;
+  if (kind === "time") return digits.replace(/^([0-9]{2})(?=[0-9])/, "$1:");
+  return digits.replace(/^([0-9]{4})([0-9]{1,2})([0-9]*)$/, (_, year, month, day) =>
+    [year, month, day].filter(Boolean).join("-"),
+  );
+}
+
+export function IdrInput({
+  value,
+  onChangeText,
+  maxDigits = MAX_IDR_DIGITS,
+  ...props
+}: Omit<TextInputProps, "maxLength" | "value" | "onChangeText"> & {
+  value: string;
+  onChangeText: (digits: string) => void;
+  maxDigits?: number;
+}) {
+  const { t } = useDemo();
+  const display = formatIdrInput(value, Math.max(value.length, maxDigits));
+  const selection = useRef({ start: display.length, end: display.length });
+  const [cursor, setCursor] = useState<number>();
+  const [rejected, setRejected] = useState(false);
+  return (
+    <>
+      <TextInput
+        {...props}
+        value={display}
+        keyboardType="number-pad"
+        autoComplete="off"
+        autoCorrect={false}
+        selection={cursor === undefined ? undefined : { start: cursor, end: cursor }}
+        onSelectionChange={({ nativeEvent }) => {
+          selection.current = nativeEvent.selection;
+          setCursor(undefined);
+        }}
+        onChangeText={(raw) => {
+          // Native maxLength would silently truncate a paste before validation.
+          const { start, end } = selection.current;
+          const result = applyIdrEdit(display, raw, start, null, maxDigits, end);
+          selection.current = { start: result.cursor, end: result.cursor };
+          setCursor(result.cursor < result.formatted.length ? result.cursor : undefined);
+          setRejected(!!result.rejected);
+          if (!result.rejected) onChangeText(result.digits);
+        }}
+      />
+      {rejected && (
+        <Text accessibilityRole="alert" style={[ui.body, styles.warn]}>
+          {t.invalidAmount}
+        </Text>
+      )}
+    </>
+  );
+}
+
 export function Field({
   label,
   value,
   set,
   numeric = false,
+  formatIdr = false,
+  grouped = false,
+  temporal,
   decimal = false,
   multiline = false,
   maxLength,
@@ -128,6 +208,9 @@ export function Field({
   value: string;
   set: (s: string) => void;
   numeric?: boolean;
+  formatIdr?: boolean;
+  grouped?: boolean;
+  temporal?: Temporal;
   decimal?: boolean;
   multiline?: boolean;
   maxLength?: number;
@@ -135,21 +218,32 @@ export function Field({
   return (
     <View style={styles.stack}>
       <Text style={ui.label}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={(v) => set(numeric ? v.replace(/\D/g, "") : v)}
-        style={styles.input}
-        maxLength={maxLength ?? (numeric ? 15 : 60)}
-        multiline={multiline}
-        keyboardType={decimal ? "decimal-pad" : numeric ? "number-pad" : "default"}
-        autoComplete="off"
-        autoCorrect={false}
-      />
+      {formatIdr || grouped ? (
+        <IdrInput
+          accessibilityLabel={label}
+          value={value}
+          onChangeText={set}
+          maxDigits={maxLength}
+          style={styles.input}
+        />
+      ) : (
+        <TextInput
+          accessibilityLabel={label}
+          value={value}
+          onChangeText={(v) => set(temporal ? formatTemporal(v, temporal) : numeric ? v.replace(/\D/g, "") : v)}
+          style={styles.input}
+          maxLength={maxLength ?? (temporal ? 10 : numeric ? 15 : 60)}
+          multiline={multiline}
+          keyboardType={decimal ? "decimal-pad" : numeric || temporal ? "number-pad" : "default"}
+          autoComplete="off"
+          autoCorrect={false}
+        />
+      )}
     </View>
   );
 }
 export const styles = StyleSheet.create({
+  addIcon: { ...ui.center, width: 34, height: 34, borderRadius: 17, backgroundColor: color.action },
   line: { ...ui.row, minHeight: 48, paddingVertical: 5 },
   details: { ...ui.row, flexWrap: "wrap", rowGap: 3 },
   value: { fontSize: 14, maxWidth: "100%", marginLeft: "auto", textAlign: "right" },

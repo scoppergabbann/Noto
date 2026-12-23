@@ -2,8 +2,10 @@ node_modules/
 .expo/
 dist/
 coverage/
-android/
-ios/
+/android/
+/ios/
+modules/*/android/build/
+modules/*/android/.gradle/
 expo-env.d.ts
 *.tsbuildinfo
 *.log

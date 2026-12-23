@@ -1,3 +1,4 @@
+import { portfolioEnabled } from "../data/portfolio";
 import { useRef, useState, type ComponentRef } from "react";
 import {
   ScrollView,
@@ -140,7 +141,9 @@ export function Calculation({ metric }: { metric: Metric }) {
       : (metric === "netWorth"
           ? (["cash", "otherAssets", "stock", "receivable", "debt"] as const)
           : (["cash", "protectedFunds", "reserve"] as const)
-        ).map((id) => ({ id, label: t[id], value: totals[id] }));
+        )
+          .filter((id) => portfolioEnabled() || id !== "stock" || totals.stock !== 0)
+          .map((id) => ({ id, label: t[id], value: totals[id] }));
   return (
     <Sheet title={t[metric]}>
       <Text style={ui.body}>{info[metric]}</Text>

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Noto Demo",
+    "name": "Noto",
     "slug": "noto-mobile-demo",
     "scheme": "noto-demo",
     "version": "0.1.0",
@@ -15,10 +15,19 @@
         "backgroundColor": "#995021"
       },
       "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.RECORD_AUDIO"
+      ],
       "allowBackup": false
     },
     "plugins": [
       "expo-router",
+      "./plugins/short-cmake-paths",
+      "expo-notifications",
+      ["expo-sqlite",{"useSQLCipher":true}],
       [
         "expo-splash-screen",
         {

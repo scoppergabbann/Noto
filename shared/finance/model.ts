@@ -43,9 +43,21 @@ export type Credit = {
 export type Split = { category: string; amount: number };
 
 export type Exchange = "IDX" | "US";
-type Settlement = { account: string; fee: number; tax: number; fx: number };
-export type DemoPrice = { demoAt: number; fetchedAt: number };
+type Settlement = ({ account: string; broker?: string } | { broker: string }) & {
+  fee: number;
+  tax: number;
+  fx: number;
+};
+// demoAt is the source timestamp in existing v8 journals. No provider means a simulation.
+export type DemoPrice = { demoAt: number; fetchedAt: number; provider?: "yahoo" | "galeri24" };
 type StockOperation = { kind: "stock"; exchange: Exchange; ticker: string } & (
+  | {
+      action: "holding";
+      mode?: "add" | "edit" | "remove";
+      broker: string;
+      lots: number;
+      averageHundredths: number;
+    }
   | (Settlement & { action: "buy" | "sell"; units: number; price: number })
   | (Settlement & { action: "dividend"; gross: number })
   | { action: "quote"; price: number; fx: number; indexPoints?: number }
@@ -55,11 +67,29 @@ type StockOperation = { kind: "stock"; exchange: Exchange; ticker: string } & (
   | { action: "journal"; note: string }
 );
 
-export const goldBrands = ["Antam", "UBS", "Galeri24", "Hartadinata"] as const;
-export type GoldProduct = { brand: (typeof goldBrands)[number]; weightMg: number };
+export const goldBrands = [
+  "Antam",
+  "UBS",
+  "Pegadaian",
+  "Toko Emas Gadjah",
+  "Galeri24",
+  "Hartadinata",
+] as const;
+export type GoldProduct = {
+  brand: (typeof goldBrands)[number] | `custom:${string}`;
+  weightMg: number;
+};
+type Batch = GoldProduct & { count?: number; purchased?: string };
 type GoldOperation = { kind: "gold"; currency: "IDR" } & (
-  | ({ action: "buy"; account: string; price: number; fee: number } & GoldProduct)
-  | { action: "sell"; account: string; reference: string; price: number; fee: number }
+  | ({ action: "buy"; account: string; price: number; fee: number } & Batch)
+  | ({ action: "opening"; cost?: number; independent?: true } & Batch)
+  | ({ action: "sell"; reference: string; price: number; fee: number } & (
+      | { account: string; count?: number }
+      | { count: number }
+    ))
+  | ({ action: "correct"; reference: string; cost: number; count: number } & Batch)
+  | { action: "remove"; reference: string }
+  | { action: "rate"; brand: GoldProduct["brand"]; price: number }
   | ({ action: "quote"; basis: "gram" | "piece"; price: number } & GoldProduct & Partial<DemoPrice>)
   | { action: "goal"; targetMg: number }
 );
@@ -102,6 +132,20 @@ export type Entry = {
 
 export type RateEntry = Extract<Entry, { kind: "rate" }>;
 export function validateObservation(e: Partial<DemoPrice> & { date: string }) {
+  if (e.provider !== undefined) {
+    check(
+      "kind" in e &&
+        ((e.kind === "stock" &&
+          e.provider === "yahoo" &&
+          "exchange" in e &&
+          e.exchange === "IDX") ||
+          (e.kind === "gold" && e.provider === "galeri24")) &&
+        e.demoAt !== undefined &&
+        e.fetchedAt !== undefined &&
+        e.demoAt <= e.fetchedAt,
+      "Invalid price provider",
+    );
+  }
   if (e.demoAt === undefined && e.fetchedAt === undefined) return;
   check(
     money(e.demoAt!) > 0 &&

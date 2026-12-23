@@ -1,3 +1,4 @@
+import { portfolioEnabled } from "../data/portfolio";
 import { useState } from "react";
 import { View, Text, TextInput, StyleSheet, useWindowDimensions, ScrollView } from "react-native";
 import { Button, Card, Page } from "../ui/components";
@@ -6,6 +7,7 @@ import { useDemo, type Panel } from "../ui/session";
 import { useAccess } from "../ui/access";
 import { formatMoney, locale, type Currency } from "../ui/copy";
 import { activityMonth, categories, type Row } from "../data/activity";
+import { getCalendarDayKind, getIndonesianHoliday, getMonthHolidays } from "../data/holidays";
 import { color, ui, space, radius } from "../ui/theme";
 
 import { budgetCategories, parentCategory } from "../../../shared/finance";
@@ -49,8 +51,9 @@ export function sign(e: Transaction) {
   if (e.kind === "purchase") return "";
   return e.kind === "transfer" ? "" : e.kind === "expense" ? "−" : "+";
 }
-export function activityTarget(row: Row): Panel {
+export function activityTarget(row: Row): Panel | null {
   const e = row.event;
+  if (!portfolioEnabled() && (e.kind === "gold" || e.kind === "stock")) return null;
   return e.kind === "gold"
     ? { gold: "detail", id: e.action === "sell" ? e.reference : e.id }
     : e.kind === "stock"
@@ -66,6 +69,8 @@ export function activityTarget(row: Row): Panel {
 export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolean }) {
   const { t, show, language } = useDemo();
   const { event: e, account, destination } = row;
+  const labels = useAccess().totals?.settings.labels;
+  const category = categoryOf(e);
   const { width, fontScale } = useWindowDimensions();
   const subtitle = [
     recent
@@ -93,10 +98,15 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
     <Button
       testID={recent ? "recent-row" : "activity-row"}
       style={styles.entry}
-      onPress={() => show(activityTarget(row))}
+      accessibilityRole={activityTarget(row) ? "button" : "text"}
+      onPress={activityTarget(row) ? () => show(activityTarget(row)) : undefined}
     >
       <View style={[styles.icon, recent && styles.smallIcon]}>
-        <Icon name={symbol(e)} size={20} tint={color.coffee} />
+        <Icon
+          name={(category && labels?.[category as keyof typeof labels]?.icon) || symbol(e)}
+          size={20}
+          tint={color.coffee}
+        />
       </View>
       <View style={[ui.row, ui.grow, stack && styles.column]}>
         <View style={stack ? styles.shrink : ui.grow}>
@@ -150,62 +160,100 @@ export function Calendar({
     timeZone: "UTC",
   });
   const full = new Intl.DateTimeFormat(locale[language], { dateStyle: "full", timeZone: "UTC" });
+  const monthHolidays = getMonthHolidays(month);
+  const selectedHoliday = selected ? getIndonesianHoliday(selected) : undefined;
   return (
-    <ScrollView
-      horizontal
-      style={{ marginHorizontal: -4 }}
-      contentContainerStyle={styles.calendarContainer}
-    >
-      <View style={[styles.calendar, { width: Math.max(336, Math.min(width, 620) - 24) }]}>
-        {Array.from({ length: 7 }, (_, i) => (
-          <Text key={i} style={[styles.cell, styles.week]}>
-            {weekday.format(new Date(Date.UTC(2027, 0, 4 + i)))}
-          </Text>
-        ))}
-        {Array.from({ length: offset }, (_, i) => (
-          <View key={"gap" + i} style={styles.cell} />
-        ))}
-        {Array.from({ length: days }, (_, i) => {
-          const date = month + "-" + String(i + 1).padStart(2, "0");
-          const rows = marksFor(date);
-          const current = date === selected;
-          const marks = new Set(rows);
-          return (
-            <Button
-              key={date}
-              testID={"day-" + date}
-              accessibilityLabel={
-                full.format(new Date(date)) + ", " + t.activity + " " + rows.length
-              }
-              accessibilityState={{ selected: current }}
-              onPress={() => select(date)}
-              style={[styles.cell, current && styles.day]}
+    <View style={styles.calendarWrap}>
+      <ScrollView
+        horizontal
+        style={{ marginHorizontal: -4 }}
+        contentContainerStyle={styles.calendarContainer}
+      >
+        <View style={[styles.calendar, { width: Math.max(336, Math.min(width, 620) - 24) }]}>
+          {Array.from({ length: 7 }, (_, i) => (
+            <Text
+              key={i}
+              style={[
+                styles.cell,
+                styles.week,
+                i === 4 && styles.friday,
+                (i === 5 || i === 6) && styles.weekend,
+              ]}
             >
-              <Text style={[ui.label, current && styles.light]}>{i + 1}</Text>
-              <View style={styles.marks}>
-                {[...marks].map((mark) => (
-                  <View
-                    key={mark}
-                    style={[
-                      styles.mark,
-                      {
-                        backgroundColor: current
-                          ? color.cream
-                          : mark === "+"
-                            ? color.positive
-                            : mark === "−"
-                              ? color.negative
-                              : color.coffee,
-                      },
-                    ]}
-                  />
-                ))}
-              </View>
-            </Button>
-          );
-        })}
-      </View>
-    </ScrollView>
+              {weekday.format(new Date(Date.UTC(2027, 0, 4 + i)))}
+            </Text>
+          ))}
+          {Array.from({ length: offset }, (_, i) => (
+            <View key={"gap" + i} style={styles.cell} />
+          ))}
+          {Array.from({ length: days }, (_, i) => {
+            const date = month + "-" + String(i + 1).padStart(2, "0");
+            const rows = marksFor(date);
+            const current = date === selected;
+            const marks = new Set(rows);
+            const kind = getCalendarDayKind(date);
+            const holiday = getIndonesianHoliday(date);
+            const labelParts = [
+              full.format(new Date(date)),
+              holiday ? t.nationalHoliday + ": " + holiday : null,
+              t.activity + " " + rows.length,
+            ].filter(Boolean);
+            return (
+              <Button
+                key={date}
+                testID={"day-" + date}
+                accessibilityLabel={labelParts.join(", ")}
+                accessibilityState={{ selected: current }}
+                onPress={() => select(date)}
+                style={[styles.cell, current && styles.day]}
+              >
+                <Text
+                  style={[
+                    ui.label,
+                    !current && kind === "friday" && styles.friday,
+                    !current && kind === "weekend" && styles.weekend,
+                    !current && kind === "holiday" && styles.holiday,
+                    current && styles.light,
+                  ]}
+                >
+                  {i + 1}
+                </Text>
+                <View style={styles.marks}>
+                  {holiday && !current && <View style={styles.holidayBar} />}
+                  {[...marks].map((mark) => (
+                    <View
+                      key={mark}
+                      style={[
+                        styles.mark,
+                        {
+                          backgroundColor: current
+                            ? color.cream
+                            : mark === "+"
+                              ? color.positive
+                              : mark === "−"
+                                ? color.negative
+                                : color.coffee,
+                        },
+                      ]}
+                    />
+                  ))}
+                </View>
+              </Button>
+            );
+          })}
+        </View>
+      </ScrollView>
+      {selectedHoliday && (
+        <Text style={styles.holidayNote}>
+          {Number(selected.slice(-2))} · {selectedHoliday}
+        </Text>
+      )}
+      {!selectedHoliday && monthHolidays.length > 0 && (
+        <Text style={styles.holidayHint}>
+          {monthHolidays.map((h) => Number(h.date.slice(-2)) + " " + h.name).join(" · ")}
+        </Text>
+      )}
+    </View>
   );
 }
 
@@ -378,14 +426,16 @@ function Journal({
           </View>
           <View style={styles.wrap}>
             <Choice text={t.every} active={!kind} onPress={() => setKind(undefined)} />
-            {kinds.map((k) => (
-              <Choice
-                key={k}
-                text={k === "payment" ? t.debtPayment : t[k]}
-                active={kind === k}
-                onPress={() => setKind(k)}
-              />
-            ))}
+            {kinds
+              .filter((k) => portfolioEnabled() || (k !== "stock" && k !== "gold"))
+              .map((k) => (
+                <Choice
+                  key={k}
+                  text={k === "payment" ? t.debtPayment : t[k]}
+                  active={kind === k}
+                  onPress={() => setKind(k)}
+                />
+              ))}
           </View>
           <Text style={ui.label}>{t.account}</Text>
           <View style={styles.wrap}>
@@ -481,6 +531,7 @@ const styles = StyleSheet.create({
   value: { ...ui.amount, fontSize: 14, flexShrink: 1 },
   shrink: { flexShrink: 1 },
   column: { flexDirection: "column", alignItems: "stretch", gap: 2 },
+  calendarWrap: { gap: 4 },
   calendarContainer: { flexGrow: 1 },
   calendar: {
     backgroundColor: color.paper,
@@ -491,6 +542,12 @@ const styles = StyleSheet.create({
   },
   cell: { width: "14.285%", minWidth: 0 },
   week: { ...ui.label, fontSize: 12, textAlign: "center", paddingVertical: 8 },
+  friday: { color: color.positive },
+  weekend: { color: color.negative },
+  holiday: { color: color.holiday },
+  holidayBar: { width: 10, height: 3, borderRadius: 2, backgroundColor: color.holiday },
+  holidayNote: { ...ui.label, fontSize: 12, color: color.holiday, paddingHorizontal: 8 },
+  holidayHint: { ...ui.body, fontSize: 12, color: color.holiday, paddingHorizontal: 8 },
   day: { backgroundColor: color.action, borderRadius: 24 },
   marks: { height: 5, gap: 3, flexDirection: "row", marginTop: 3 },
   mark: { width: 5, height: 5, borderRadius: 3 },

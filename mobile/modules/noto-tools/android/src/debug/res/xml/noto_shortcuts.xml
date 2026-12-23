@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="noto_expense" android:shortcutShortLabel="@string/noto_expense" android:icon="@drawable/noto_expense">
+    <intent android:action="expo.modules.noto.EXPENSE" android:targetPackage="com.scoppergabbann.noto.demo" android:targetClass="com.scoppergabbann.noto.demo.MainActivity"/>
+  </shortcut>
+  <shortcut android:shortcutId="noto_income" android:shortcutShortLabel="@string/noto_income" android:icon="@drawable/noto_income">
+    <intent android:action="expo.modules.noto.INCOME" android:targetPackage="com.scoppergabbann.noto.demo" android:targetClass="com.scoppergabbann.noto.demo.MainActivity"/>
+  </shortcut>
+</shortcuts>

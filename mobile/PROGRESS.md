@@ -303,3 +303,240 @@ npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase12-release
 Typecheck dan lint mobile bersih. Tujuh suite lulus 103/103. Kedua bundel Android berhasil. Pemeriksaan bundel rilis tidak menemukan penanda SQLite demo maupun `monthly_snapshots`. Di salinan web terisolasi dengan modul bersama terbaru, `npm.cmd run typecheck -- --incremental false`, `npm.cmd run lint` dan `npm.cmd test` menghasilkan 54/54 tes lulus, 0 kesalahan dan 23 peringatan lint lama. Enam tampilan dicek lewat simulasi React Native Web pada lebar 360, 384 dan 412, dua bahasa serta skala teks hingga 200%.
 
 Android fisik belum diuji. SQLite demo belum terenkripsi. Gunakan data sintetis. Ekspor berkas menunggu Phase 14. Untuk mencoba, tekan `r` di Metro atau jalankan `npm.cmd start -- --go --clear` dari `mobile/`, buka PIN lalu **Analisis** dan ikuti README. Berikutnya uji di HP dan tunggu persetujuan untuk Phase 13.
+
+## Phase 13 · Pengingat dan transaksi berulang
+
+Phase 12 sudah di-push ke `mobile-development` pada `2fdf724`. Perubahan Phase 13 tetap lokal. Panduan `noto-financial-engine`, arsitektur, keuangan, desain dan empat panduan antislop digunakan. Tidak ada perubahan aplikasi web, akses live atau publikasi.
+
+- `shared/finance/recurrence.ts`, `data/routines.ts`, ledger dan migrasi SQLite v7 menambahkan aturan per pemilik, versi, penanda kejadian unik dan pencatatan atomik. Pemasukan dan pengeluaran mendukung konfirmasi atau otomatis setelah PIN. Pembayaran tagihan tetap manual. Aturan kecocokan manual dan batas 60 langkah per pemeriksaan dicatat di FINANCE.
+- `data/alerts.ts`, `localAlerts.ts`, Gate dan `expo-notifications` menyiapkan antrean lokal 31 hari, deduplikasi per waktu, izin sesuai permintaan dan pembukaan ulang melalui PIN. Antrean disesuaikan terhadap kondisi OS dan dibatalkan saat keluar atau reset. Tidak ada pengiriman push jarak jauh.
+- Profil, Beranda, panel Pengingat dan salinan EN/ID menyediakan pengaturan tujuh jenis notifikasi, rekap privat, status terakhir, ubah, tunda, lewati dan batalkan. Profil demo memakai tanggal buku tetap. Pergantian zona perangkat tidak menggeser tanggal buku WIB.
+- Tes awal gagal karena perintah jadwal belum tersedia. Kas awal dan kekayaan bersih Rp1 juta menjadi Rp850.000 setelah langganan Rp50.000 pada 31 Januari, 28 Februari dan 31 Maret. Utang dan cadangan tetap nol. Belanja dan beban Maret masing-masing Rp50.000, arus kas −Rp50.000. Dua pemeriksaan setelah restart menghasilkan tepat tiga transaksi. Tes mencakup kegagalan penyimpanan, pembalikan, entri manual, stok dana, migrasi v6, reset, tanggal kabisat, ketukan ganda, PIN, penolakan izin dan hilangnya antrean perangkat.
+
+Verifikasi PowerShell dari `mobile/` selesai.
+
+```powershell
+npm.cmd install 'expo-notifications@~58.1.12' --no-audit --no-fund --ignore-scripts --fetch-retries=1
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --silent --no-verbose
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase13-check-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase13-check-release
+```
+
+Delapan suite mobile lulus 116/116. Typecheck dan lint bersih. Ekspor Android development dan release berhasil. Pemeriksaan awal masih menemukan teks SQL pengingat pada bundel release. Setelah membatasi pemuatan layar ke blok development, pemeriksaan akhir tidak menemukan penanda database, tabel pengingat, operasi insert kejadian atau kanal privat dalam release. Web terisolasi dengan modul bersama terkini lulus `npm.cmd run typecheck -- --incremental false` dan `npm.cmd test` 54/54, dengan 0 kesalahan dan 23 peringatan lama pada `npm.cmd run lint`.
+
+Simulasi React Native Web memeriksa empat tampilan pada lebar 360, 384 dan 412, EN/ID, teks hingga 200% serta nominal panjang. Modul OS dan izin diuji dengan mock. ADB tidak tersedia sehingga pengiriman nyata, reboot Android, pembatasan baterai dan perangkat fisik masih perlu diuji. SQLite demo belum terenkripsi. Mulai ulang Metro dengan `npm.cmd start -- --go --clear`, buka PIN, lalu **N → Pengingat** sesuai README. Tahap selanjutnya adalah uji HP dan persetujuan Phase 14.
+
+## Phase 14 · Profil, backup dan pertukaran data
+
+Perubahan lokal di atas Phase 13 pada cabang mobile-development. Hanya profil sintetis. Tidak ada commit, push, Supabase atau publikasi. Web tidak diubah. Mengikuti noto-financial-engine, panduan desain proyek dan acuan privacy.png. Cara mencoba dan contoh CSV ada di [README](README.md).
+
+- Settings, Panels, Gate dan Pin menambah pengaturan nama, preferensi bahasa dan mata uang per profil, ikon dan nama kategori bawaan, arsip, templat, riwayat revisi dan konfirmasi PIN sebelum reset demo. Menu file memerlukan unlock dan izin screenshot nonaktif.
+- Skema v8, native, cipher, vault dan access memisahkan Expo Go dari database native dengan SQLCipher. Lampiran dan backup AES-256-GCM memakai kunci terpisah. NotoDemo/v1 mengecualikan PIN dan kunci perangkat. Pemulihan memeriksa file di SQLite baru dalam memori, memeriksa kembali isi tujuan dan mengganti data satu pemilik dalam transaksi. Notifikasi mati dan jadwal perlu konfirmasi setelah dipulihkan.
+- exchange, workbook dan deviceFiles menangani pemetaan CSV/XLSX, pratinjau, deteksi duplikasi dan kesalahan, impor atomik, laporan Excel dan PDF terbaca, serta pembersihan file sementara. Rincian format dan batas ada di docs/FINANCE.md dan docs/PRIVACY.md.
+
+Perintah PowerShell untuk pemeriksaan mobile dari folder mobile. Pengujian SQLCipher menggunakan PowerShell 7 dan DLL Windows x64 dari paket NuGet SQLitePCLRaw.lib.e_sqlcipher 2.1.11 di luar Git. Variabel contoh menunjuk lokasi ekstraksi lokal.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --silent --no-verbose
+npm.cmd run bundle:android -- --max-workers 2 --dev --no-bytecode --output-dir dist/phase14-dev
+npm.cmd run bundle:android -- --max-workers 2 --output-dir dist/phase14-release
+& .\scripts\test-sqlcipher.ps1 -Library "$probeRoot\runtimes\win-x64\native\e_sqlcipher.dll" -WorkDirectory $probeRoot
+git diff --check
+```
+
+Sembilan suite mobile lulus 123/123. Typecheck dan lint bersih. Tes lintas profil membandingkan jurnal, saldo pada hari buku yang sama, unit saham, cadangan, snapshot dan isi lampiran. Kunci salah, file rusak, perubahan setelah pratinjau, interupsi saat insert dan akses terkunci ditolak. Impor ulang CSV lewat XLSX tidak menambah transaksi. Tes mencakup transaksi IDR dan USD, angka negatif Excel, formula dan escaping HTML. Pembatalan pemilih, penolakan izin berbagi dan penguncian saat membuat PDF diuji dengan mock.
+
+SQLCipher Windows native 4.5.2 community menolak kunci salah dengan SQLITE_NOTADB dan lolos pembukaan ulang serta integrity_check. Ekspor bundel Metro Android development dan release berhasil. Sembilan penanda database, operasi demo dan format backup hanya ditemukan di development. Simulasi React Native Web mencakup empat tampilan EN/ID pada lebar 360, 384 dan 412 serta teks hingga 200%. Pada salinan web terisolasi, `npm.cmd run typecheck -- --incremental false` lulus, `npm.cmd run lint` menghasilkan 0 kesalahan dan 23 peringatan lama, dan `npm.cmd test` lulus 54/54.
+
+Bukti native Windows belum membuktikan integrasi SQLCipher Android. JDK, SDK dan ADB tidak tersedia. Data riil diblokir. Expo Go memakai SQLite biasa khusus demo. Langkah selanjutnya adalah menguji build development pada perangkat Android, termasuk probe kunci, penolakan izin, keluar dan kembali dari pemilih, pemulihan lintas profil, PDF, Excel dan pembersihan cache. Tunggu persetujuan sebelum Phase 15.
+
+## Phase 15 · Struk sintetis, widget dan pintasan
+
+Implementasi lokal pada mobile-development di atas perubahan Phase 13 dan 14. Tidak ada perubahan web, akses ke Supabase, commit, push atau publikasi. Panduan noto-financial-engine dari repo, antislop-copywriting, antislop-ui, antislop-human dan antislop-layoutmobile dari salinan kerja, acuan Quick Add A dan C. Cara mencoba tersedia di README.
+
+- Modul Expo lokal di `mobile/modules/noto-tools` untuk varian debug Android. Pemindai memakai CameraX 1.4.2 dan model Latin ML Kit Text Recognition 16.0.1 yang dibundel. Kamera meminta izin saat dipilih. Galeri memakai ACTION_OPEN_DOCUMENT dengan permintaan berkas lokal. Manifest gabungan debug tidak meminta mikrofon, seluruh koleksi gambar atau baca/tulis penyimpanan bersama.
+- QuickAdd membuka ReceiptPanel. Parser lokal memilih merchant, tanggal, kategori dan total IDR/USD. Nilai ambigu perlu diperiksa. Pengguna memilih rekening dan mengonfirmasi. Penulisan melalui LocalAccess.save dengan ID stabil, pemeriksaan kecocokan merchant, total, mata uang dan hari, lalu jurnal yang sama dengan input manual. Transaksi identik yang sah perlu diperiksa manual. Gambar dan teks OCR tidak masuk jurnal. Expo Go hanya menyediakan draf contoh dan jalur manual.
+- Widget layar utama dan dua pintasan launcher memakai aksi eksplisit tanpa data keuangan. Gate menampilkan Quick Add terkunci, membatalkan draf dan membuang permintaan saat tidak ada profil aktif. Profil harus dibuka kembali untuk melihat hasil pemindaian.
+- Tes awal gagal karena tombol Scan receipt belum tersedia. Setelah implementasi, 129/129 tes mobile lulus dalam 10 suite. Contoh pengeluaran IDR 28.000 mengurangi kas, kekayaan bersih dan arus kas sebesar 28.000 sesudah konfirmasi, menambah Actual Spending dan Monthly Expense sebesar 28.000, tanpa perubahan utang atau cadangan. Tes mencakup teks ambigu, tidak terbaca, duplikat, kehilangan izin, PIN, draf saat terkunci, cold start, background dan logout. Enam tes terkait lulus lagi setelah penyempurnaan batas waktu. Typecheck dan lint bersih. Web terisolasi 54/54 dengan 0 kesalahan dan 23 peringatan lint lama, typecheck lulus.
+- Pratinjau React Native Web memeriksa pilihan sumber, hasil, draf tidak lengkap dan akses ditolak pada lebar 360, 384, 412 serta teks hingga 200%. Ekspor Metro development dan release lulus. Sebelas penanda lokal, termasuk NotoTools dan contoh struk, hanya ditemukan pada development.
+- Windows memakai JBR Android Studio, Gradle 9.4.1 serta SDK Android 37. Gradle memasang NDK 27.1.12297006, Build Tools 37.0.0 dan CMake 3.22.1 dengan lisensi SDK yang sudah tersedia. Build awal terhenti pada batas panjang jalur Ninja. Plugin `plugins/short-cmake-paths.js` mengatur CMAKE_OBJECT_PATH_MAX=240 di Windows. Pengecekan build.ninja menunjukkan jalur objek gesture handler dipendekkan.
+
+Pemeriksaan PowerShell dari mobile, dengan SDK dan JBR sesuai README.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --silent --no-verbose --testTimeout=30000
+npm.cmd run bundle:android -- --max-workers 1 --dev --no-bytecode --output-dir dist/phase15-dev
+npm.cmd run bundle:android -- --max-workers 1 --output-dir dist/phase15-release
+.\node_modules\.bin\expo.cmd prebuild --platform android --no-install
+Set-Location android
+.\gradlew.bat :noto-tools:compileDebugKotlin :app:assembleDebug "-PreactNativeArchitectures=x86_64" --max-workers=2 --console=plain
+```
+
+Build ulang x86_64 berhasil. Di emulator Android API 37, dua pintasan dan provider widget terdaftar. Metro terhubung lewat ADB lokal setelah izin perangkat sekitar ditolak. SQLCipher 4.17.0 aktif. Pemilih galeri, PIN, OCR gambar sintetis, konfirmasi dan penurunan kas sesuai nominal berhasil. Profil Explore Demo uji sudah direset sesuai permintaan. Pengujian Android selanjutnya diserahkan kepada pemilik, termasuk mengetuk widget dan pintasan pada berbagai kondisi serta menguji kamera dan penolakan izin. Jangan lanjut ke Phase 16 tanpa arahan.
+
+## Phase 16 · QA dan APK internal offline
+
+Pemilik meminta build lokal dan akan melakukan pengujian Android sendiri. Tidak ada emulator, instalasi, akses akun riil, unggahan, commit atau push pada fase ini. Perubahan terbatas pada skrip build, verifikasi dan dokumentasi. Phase 13–15 tetap lokal. Acuan kerja meliputi panduan arsitektur, desain, kontrak keuangan dan noto-financial-engine.
+
+Hasil lokal di `mobile/dist/internal/Noto-Internal.apk` berukuran 97.247.409 byte, SHA-256 `B324C674BE06893D63DE52727F17F66C74A31AA12AB8A87F4680C933C409639A`. APK universal ARM64 dan x86_64 dibuat dari salinan terbatas dengan ID `com.scoppergabbann.noto.internal`. Hanya salinan ini yang mengaktifkan adapter sintetis melalui pemeriksaan ID native serta menyertakan pemindai dan widget di release. Paket development dan konfigurasi release reguler dipertahankan. Tanda tangan uji template Android, khusus penggunaan internal.
+
+Perintah PowerShell dari mobile untuk pengujian dan reproduksi hasil.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd test -- --silent --no-verbose --testTimeout=30000
+pwsh -NoProfile -File .\scripts\build-internal.ps1
+pwsh -NoProfile -File .\scripts\verify-internal.ps1 -Apk .\dist\internal\Noto-Internal.apk
+Get-FileHash .\dist\internal\Noto-Internal.apk -Algorithm SHA256
+```
+
+Build pertama dan kedua terhenti pada jalur objek Ninja untuk Worklets dan Gesture Handler. CMake dikonfigurasi dengan batas 240 pada pustaka dan 252 pada aplikasi serta direktori staging lebih pendek. Gradle dijalankan kembali pada salinan yang sama dengan `.\gradlew.bat :app:assembleRelease "-PreactNativeArchitectures=arm64-v8a,x86_64" --max-workers=2 --no-parallel --console=plain` dan berhasil dalam 7 menit 13 detik. Perbaikan disertakan di skrip. Verifikasi dan penyalinan hasil dijalankan terpisah setelah retry. Seluruh skrip dari awal dengan perubahan terakhir belum diulang.
+
+- Typecheck dan lint mobile bersih. 129/129 tes lulus, termasuk domain, SQLite melalui node:sqlite, upgrade, pembukaan ulang, keadaan terkunci, percobaan PIN, deep link, backup/restore, duplikat, komponen dan aksesibilitas. Skrip test-sqlcipher.ps1 dengan SQLitePCLRaw.lib.e_sqlcipher 2.1.11 di Windows mengonfirmasi SQLCipher 4.5.2, penolakan kunci salah dan integrity_check. Web terisolasi lulus typecheck dan 54/54 tes dengan 23 peringatan lint lama, 0 kesalahan.
+- Simulasi React Native Web di Chrome headless membandingkan Activity dengan visuals/activity.png. Ringkasan bertumpuk, navigasi bulan dan angka utuh berbeda dari contoh tiga kolom untuk mengakomodasi teks panjang. Tidak terdeteksi teks meluap pada 360 dp EN 100%, 412 dp ID 116% dan 360 dp ID 200%. Pada 1.000 transaksi tambahan dengan lebar 412, waktu sampai layar dan font siap sekitar 1.055 ms dan persentil 95 interval 60 frame gulir programatis sekitar 17 ms. Satu simulasi saat build berjalan, tanpa navigasi native. Daftar memakai ScrollView yang merender semua baris. Waktu cold start, penggunaan memori, TalkBack dan scroll di Android perlu diukur manual.
+- apksigner, aapt dan pembacaan ZIP mengonfirmasi tanda tangan uji valid, non-debuggable, backup OS mati, widget dan pemindai terdaftar, bundel Hermes 3.240.000 byte dan pustaka native kedua ABI. Tanpa izin INTERNET, jaringan lokal, overlay, mikrofon dan penyimpanan luas. Ada izin kamera, notifikasi, deteksi screenshot, biometrik dan izin bawaan pustaka. Pemindaian terbatas nama file dan pola kredensial pada bundel tidak menemukan kecocokan. Pemeriksaan statis tidak menemukan pemanggilan log langsung di sumber aplikasi. Cache pemilih dan ekspor ditangani di finally, penghentian paksa tetap perlu diuji.
+- Instalasi bersih, peluncuran mode pesawat tanpa Metro, privasi recent apps dan alur native APK ini belum diuji sesuai pilihan pemilik. Instruksi di README. Data pribadi tetap diblokir. Tunggu hasil manual dan persetujuan terpisah untuk fase berikutnya.
+
+## Phase 16.1 · UI/UX Refinement & Localization
+
+Implementasi revisi berdasarkan feedback pengguna pasca APK internal Phase 16. Seluruh perubahan berada di `mobile/` tanpa mengubah web, `shared/finance/`, skema SQLite, application ID, ataupun logika keuangan. Tidak ada emulator, build APK, commit, atau push. Rincian lengkap dan checklist review tersedia di [HANDOFF_16_1.md](HANDOFF_16_1.md).
+
+- **Kalender offline**: `src/data/holidays.ts` memuat daftar resmi Hari Libur Nasional Indonesia dari SKB 3 Menteri (2025: 17 hari, 2026: 17 hari, 2027: 18 hari; cuti bersama dikecualikan). Jumat memakai hijau (`color.positive`), Sabtu/Minggu merah terracotta (`color.negative`), dan libur nasional merah (`color.holiday` `#B42318`) dengan penanda bar, nama libur pada catatan bulan/hari terpilih, serta label TalkBack. Indikator transaksi dan status terpilih tetap dipertahankan.
+- **Jumat Berkah**: Pengaturan pengingat infak mingguan tiap Jumat ditambahkan pada `Reminders` (toggle default nonaktif, pilihan preset + waktu kustom `HH:mm WIB`). Dijadwalkan lokal melalui `jumatPlan` dan `expo-notifications` dengan prefix identifier terpisah (`noto.local.jumat.`) tanpa duplikasi, tanpa nominal keuangan, dan tanpa transaksi otomatis. Pemulihan backup menonaktifkan pengingat kembali.
+- **Format nominal IDR**: Helper murni `src/ui/moneyInput.ts` (`formatIdrInput`, `parseIdrDigits`, `parseIdrInt`, `applyIdrEdit`) menjaga posisi cursor saat edit tengah, paste, dan backspace termasuk pada titik pemisah. Diterapkan lewat prop `formatIdr` pada `Field` (`WalletParts.tsx`) dan `QuickAdd.tsx` mencakup transaksi (fee, split, talangan), rekening/saldo awal/koreksi, alokasi, anggaran, kartu/cicilan, saham IDR, emas, jadwal berulang, dan struk OCR IDR. Input non-uang (lot, berat, persentase, tanggal, PIN, 4 digit kartu, USD) tetap tidak diformat rupiah dan nilai internal tetap integer.
+- **Bahasa Indonesia default**: Default `DemoSession` dan `vault.options` diubah menjadi `"id"` sambil mempertahankan preferensi tersimpan pengguna. Pilihan bahasa di layar Welcome disimpan saat profil baru dibuat. Terminologi diperbarui (`Kewajiban`, `Koleksi`, `Dana Tersedia`, `Anggaran Bulanan`, `Kekayaan Bersih`, `Aset`, `Riwayat`, `Beranda`, `Aktivitas`, `Dompet`, `Analisis`).
+- **Wallet Overview & Splash**: Kartu Kekayaan Bersih dirapikan menjadi dua kolom 50:50 (`Aset` kiri, `Kewajiban` kanan) dengan garis pemisah vertikal, ilustrasi sunrise dipertahankan, tinggi lebih ringkas, dan fallback vertikal hanya untuk layar sempit/font aksesibilitas besar. Splash cold-start 5 detik (`src/features/Splash.tsx`) menampilkan urutan ivory → dompet → `Noto.` → `Noto urip, noto finansial.` → transisi keluar sambil menjalankan inisialisasi di latar belakang, hanya sekali saat cold start, menghormati reduced motion, tanpa menampilkan saldo.
+- **Nama aplikasi**: Launcher name diubah ke `Noto` di `app.json`, `scripts/build-internal.ps1`, dan `android/app/src/main/res/values/strings.xml` dengan mempertahankan package ID (`com.scoppergabbann.noto.demo` dan `com.scoppergabbann.noto.internal`).
+
+Verifikasi aktual dari `mobile/`:
+
+```powershell
+npm.cmd run typecheck                          # EXIT 0
+npm.cmd run lint                               # EXIT 0 (0 error, 0 warning)
+npm.cmd test -- --silent --no-verbose          # EXIT 0 (11/11 suite, 138/138 tes lulus)
+```
+
+Suite baru `tests/phase16_1.test.tsx` (9 tes) menguji klasifikasi kalender & jumlah libur resmi 2025–2027, formatter IDR & posisi cursor, `jumatPlan`, notifikasi privat Jumat Berkah tanpa duplikasi, persistensi tanpa transaksi otomatis, default bahasa Indonesia & terminologi wajib, serta urutan splash 5 detik dengan reduced motion. Belum diuji di emulator/perangkat fisik atau build APK baru.
+
+### Review Phase 16.1
+
+- Memperbaiki nominal rupiah saat tempel dan edit, memadukan penanganan kursor Quick Add dengan form lain, serta menolak nominal tidak valid dan terlalu panjang tanpa pemotongan.
+- Memperbaiki sakelar Jumat Berkah saat draf jam tidak valid, validasi waktu pemulihan, pembatalan notifikasi setelah pemulihan berhasil dan penjelasan privasi notifikasi. Menyesuaikan perhitungan lebar kolom Dompet dan pemeriksaan label Noto untuk APK internal.
+- `npm.cmd run typecheck`, `npm.cmd run lint` dan `npm.cmd test -- --silent --no-verbose` lulus dari mobile. Hasil akhir 142/142 tes dalam 11 suite. Sintaks kedua skrip PowerShell dan metadata app.json diperiksa secara statis.
+- Tanpa build APK atau emulator. Uji manual tersisa untuk kursor keyboard Android, notifikasi perangkat, tampilan Dompet pada font besar, splash dan label launcher.
+
+## Phase 16.2 · Emas batangan
+
+- Melanjutkan implementasi parsial Helium. Memisahkan kepemilikan awal dari pembelian, menambahkan Pegadaian dan Toko Emas Gadjah, serta menjaga modal dan laba yang tidak diketahui. Satu panel dipakai untuk Ringkasan, Koleksi dan Riwayat.
+- Pengujian sintetis membuktikan kas Rp500.000 tetap sama saat menambah emas lama. Setelah penjualan bersih Rp1.290.000, kas menjadi Rp1.790.000. Pembelian baru Rp1.010.000 dari Rp2.000.000 menyisakan Rp990.000 tanpa konsumsi. Tes mencakup penguncian, profil lain, pemulihan dan bahasa Indonesia dengan font besar.
+
+Dari `mobile/`, `npm.cmd run typecheck`, `npm.cmd run lint` dan `npm.cmd test -- --silent --no-verbose` lulus. Hasil mobile 151/151 tes dalam 12 suite. Regresi web pada salinan lokal terpisah dengan kode shared terbaru lulus typecheck dan 54/54 tes. Lint web menghasilkan 0 error dan 23 peringatan seperti baseline.
+
+Tanpa build APK, ADB atau emulator. Kelancaran transisi, posisi gulir dan tampilan pada perangkat asli masih perlu uji manual. Langkah uji dan file terkait ada di [HANDOFF_16_2.md](HANDOFF_16_2.md).
+
+## Phase 16.3 · Posisi saham IDX
+
+Posisi awal per sekuritas mencatat jumlah lot dan harga rata-rata tanpa mendebit RDN. Pengujian dua lot pada Rp1.250,50 membuktikan modal Rp250.100. Setelah harga manual Rp1.400, nilai menjadi Rp280.000. Penjualan parsial, pembukuan terpisah lintas RDN, pengulangan ID, pemulihan backup serta penguncian diuji.
+
+Dari `mobile/`, `npm.cmd run typecheck`, `npm.cmd run lint` dan `npm.cmd test -- --silent --no-verbose` lulus dengan 155/155 tes di 13 suite. Salinan web lokal terpisah dengan shared terbaru lulus typecheck dan 54/54 tes. Lint web tetap memiliki 23 peringatan dan 0 error. Tanpa build APK, ADB atau emulator.
+
+Harga online belum aktif. Panduan uji visual dan kebijakan valuasi tersedia di [HANDOFF_16_3.md](HANDOFF_16_3.md).
+
+## Phase 16.4 · Harga online opsional
+
+Yahoo Finance untuk katalog tetap 40 kode IDX dan Logam Mulia API untuk buyback Galeri 24. Adaptor membaca 40 saham dan 29 produk pada uji langsung di komputer. Harga manual tetap diprioritaskan. Opsi jaringan per profil hanya tersedia pada versi yang mendukung internet dan profil di luar Explore Demo.
+
+Typecheck dan lint mobile lulus. `npm.cmd test -- --silent --no-verbose` lulus 159/159 tes dalam 14 suite. Regresi web terpisah dengan shared terbaru lulus typecheck dan 54/54 tes, dengan 23 peringatan lint seperti baseline. Sintaks PowerShell dan dua konfigurasi izin diperiksa tanpa menjalankan build. Tanpa APK, ADB atau emulator.
+
+[Catatan sumber, batasan, dan uji manual](HANDOFF_16_4.md).
+
+## Phase 16.5 · Pindai pembayaran BCA Virtual Account
+
+Parser membaca nama produk, rupiah, tanggal dan waktu. Pengguna wajib memilih rekening dan mengonfirmasi. Tes mencakup format Inggris dan Indonesia, konflik nominal, status gagal serta dampak pada saldo.
+
+Typecheck, lint dan 163/163 tes mobile (14 suite) lulus. Build internal ARM64 dengan -OnlinePrices berhasil. APK Noto-Internal-Prices.apk (53.199.474 byte) lolos pemeriksaan paket, izin, bundle, tanda tangan dan SHA-256. Identitas paket dan sertifikat sama dengan APK Phase 16. Tanpa emulator atau ADB. OCR gambar asli belum diuji di perangkat.
+
+[Panduan uji manual](HANDOFF_16_5.md).
+
+## Revisi setelah 16.5 · Nonaktifkan pengelolaan saham dan emas
+
+Menu dan navigasi portofolio disembunyikan, termasuk harga pasar, pembaruan harga otomatis dan pengingat target. Kepemilikan lama tetap dihitung dengan nilai terakhir yang tersedia. Riwayat dan ringkasan aset lama hanya bisa dibaca. Tidak ada migrasi data.
+
+Typecheck dan lint lulus. Jest mobile lulus 164/164 dalam 14 suite, termasuk pengujian menu default dan tes lama dengan portofolio diaktifkan khusus dalam tes. Coba buka Beranda, tekan lama tombol tambah, lalu periksa Dompet → Aset. APK 16.5 sebelumnya belum memuat revisi ini. Tanpa build atau emulator.
+
+## Phase 16.6 · Saham IDX
+
+Dompet → Aset → Saham untuk IDR. Satu kartu per emiten, rincian per sekuritas, harga Yahoo opsional, pencatatan awal dan koreksi tanpa kas, beli/jual dengan biaya otomatis dan dividen. Rekening opsional. Tidak membuka kembali alur lama dan emas.
+
+Typecheck dan lint mobile lulus. Jest 172/172 dalam 15 suite, termasuk SQLite, cache hari sebelumnya saat offline, koreksi per sekuritas, pembulatan biaya, pembelian melalui bank, timer dan pembatalan. Typecheck serta 54/54 tes web terpisah lulus dengan shared terbaru. Pratinjau React Native Web menggunakan data sintetis. Tanpa build APK, ADB, emulator atau pengujian Yahoo langsung.
+
+[Uji manual, perhitungan dan batasan](HANDOFF_16_6.md).
+
+## Phase 16.7 · Emas batangan dan ornamen
+
+Dompet → Aset → Emas. Kartu per pembelian, modal dan jumlah keping, harga per gram atau total, buyback manual per merek dan otomatis per produk, grafik, penjualan sebagian, koreksi serta dokumentasi terenkripsi. Ornamen pegunungan Dompet, batangan Emas dan diagram Analisis. Ringkasan Dompet tanpa pemisah vertikal.
+
+Typecheck dan lint mobile lulus. Jest 178/178 pada 16 suite, web terpisah lulus typecheck dan 54/54 tes. Pemeriksaan layout React Native Web 390 dp dan 360 dp dengan skala 1,3. Tanpa build APK, ADB atau emulator. [Pengujian manual dan batasan](HANDOFF_16_7.md).
+
+### Build internal 16.7
+
+APK arm64-v8a dengan `-OnlinePrices` berhasil dibuat (53.271.662 byte). Verifikasi paket, manifest, library, bundle JS dan tanda tangan lulus. Paket dan sertifikat sama dengan 16.5. Tanpa ADB atau emulator. Pengujian perangkat dilakukan manual oleh pengguna.
+
+SHA-256 `1C91B65F975E2A4A2A2772EC2864CE4197CFB33786171AC47BA8C733AEF62884`
+
+### Perbaikan transisi setelah build 16.7
+
+Saham dan Emas memakai panel di dalam Activity Android agar dialog tidak dibuka ulang dengan efek pudar. Formulir penuh ini tidak lagi menggulir otomatis ke akhir saat keyboard mengubah ukuran layar. Typecheck dan lint lulus, Jest 180/180 termasuk navigasi kembali dari kedua formulir. Belum masuk APK di atas. Tanpa emulator. Uji manual melalui Dompet → Aset → Saham atau Emas → detail → kembali → tambah. Periksa kedipan dan posisi input saat keyboard dibuka dan ditutup. Panduan anti-slop eksternal tidak tersedia di checkout.
+
+### Build internal 16.7 fix1
+
+APK ARM64 dengan harga online dan perbaikan transisi berhasil dibuat (53.271.742 byte). Verifikasi bundle, manifest, library, tanda tangan dan checksum lulus. Paket dan sertifikat sama dengan 16.7. Uji transisi di perangkat masih menunggu pengujian manual. Tanpa emulator atau ADB.
+
+SHA-256 068D3AA46D4A726F1FA01F0FF9EA85C567EC0F3BDE03FFCAD712840FB5BFBADE
+
+### Penyesuaian input setelah 16.7 fix1
+
+Tombol tambah Saham dan Emas memakai ikon vektor 19 dp dalam lingkaran 34 dp dengan target sentuh minimal 48 dp. Input lot dan keping menampilkan pemisah ribuan Indonesia. Formulir tanggal dan jam memakai papan angka dengan pemisah otomatis. Typecheck dan lint mobile lulus, Jest 181/181 termasuk simpan 10.000 lot dengan AVG Rp1.000 dan modal Rp1.000.000.000. Uji manual berikutnya mencakup posisi ikon, edit angka di tengah dan keyboard perangkat. Belum build ulang atau menjalankan emulator.
+
+### 16.9 · Validasi harga online
+
+Adapter mobile di Node pada 23 Desember 2026 WIB membaca 40 kode IDX dan 29 produk emas dari katalog publik. Respons HTTP 200 bukan jaminan harga real-time. Tanpa data portofolio, emulator, ADB atau APK baru.
+
+Dua tes gagal sebelum perbaikan dan lulus sesudahnya untuk harga Jumat serta produk emas yang hilang dari respons. Posisi sintetis 2 lot dengan modal Rp240.000 dinilai Rp300.000 setelah kutipan Jumat diterima hari Minggu. Kekayaan bersih naik Rp60.000, kas tetap dan penyegaran ulang tidak menggandakan jurnal. Typecheck dan lint mobile lulus. Jest 184/184, Vitest web 54/54 di salinan sementara karena dependensi web tidak terpasang di root. [Batasan dan uji manual](docs/MARKET.md).
+
+### 16.10 · Penyimpanan lokal, backup dan migrasi
+
+Transaksi yang dikonfirmasi tetap memakai penyimpanan SQLite langsung. Koneksi utama SQLCipher meminta synchronous=FULL. Migrasi memeriksa quick_check dan foreign_key_check sebelum commit. Profil menampilkan waktu pemeriksaan file yang cocok dan perubahan sejak verifikasi. File identik tidak menawarkan penggantian. Tidak ada perubahan format backup atau kunci pemulihan yang disimpan.
+
+Tiga kasus gagal sebelum perbaikan. Setelahnya tes mencakup pembukaan ulang file SQLite, isolasi profil, pemeriksaan lampiran, PIN, kegagalan migrasi dan tampilan verifikasi. Typecheck dan lint mobile lulus. Jest 187/187, web Vitest 54/54 di salinan terpisah. Tanpa APK, ADB atau emulator. Backup eksternal masih manual. Panduan anti-slop eksternal tidak tersedia di checkout. [Langkah uji dan batasan](HANDOFF_16_10.md).
+
+### 17.1 · Skema SQL dan RLS lokal
+
+[Kontrak dan panduan](../cloud/README.md) untuk proyek baru. Skema noto berisi 19 tabel, RLS per pemilik, jurnal berversi dan metadata sinkronisasi. Peran tulis API belum terhubung. PGlite dalam memori dengan dua identitas sintetis lulus 5/5 tes setelah npm ci di cloud. Auth hanya simulasi. Belum menguji Supabase staging, Google Login, Storage atau sinkronisasi perangkat. Tanpa perubahan skema web, akses Supabase, build APK, emulator atau ADB.
+
+### 17.1.1 · Identitas noto_writer
+
+Migrasi 0002 diterapkan ke noto-staging dan riwayat cocok dengan lokal. Fungsi noto.current_owner_id() memakai SECURITY INVOKER. Verifikasi katalog menunjukkan EXECUTE untuk penulis, tanpa akses anon dan authenticated ke fungsi. Skema auth tetap dibatasi. RLS paksa 19 tabel, 44 policy, tanpa izin tulis langsung authenticated. Enam tes lokal PGlite lulus termasuk sesi tanpa identitas dan dua pemilik. Sesi API nyata belum diuji. Tanpa build APK, ADB atau emulator.
+
+### Phase 17.2.1 · Google Auth staging dan tamu lokal
+
+Integrasi Android Credential Manager dan Supabase Auth SDK khusus opsi StagingAuth. PIN lokal, konfirmasi identitas, SecureStore per profil, pembaruan sesi dan keluar tanpa unggahan data keuangan. Explore Demo tetap terpisah. File konfigurasi publik lokal diabaikan Git. Google aktif, login anonim nonaktif dan email masih aktif di server saat cek baca saja.
+
+Typecheck dan lint lulus. Jest mobile 194/194, PGlite 6/6, web terpisah 54/54. Kompilasi Kotlin modul Noto serta bundel Android dan pemeriksaan penanda sensitif lulus. Tidak membuat APK, menjalankan ADB, emulator atau login Google nyata. Uji perangkat dan batasan tersedia di [panduan](HANDOFF_17_2_1.md).
+
+## 17.3 dan 17.4 · API dan sinkronisasi dua arah
+
+Migrasi 0003 dan noto-api v1 aktif di noto-staging. JWT aktif, permintaan anonim mendapat 401. RLS dipaksa untuk sync_heads. Hak baca langsung dan eksekusi RPC ditolak bagi anon dan authenticated. Snapshot per UID, antrean SQLite v9, persetujuan per profil, retry idempoten serta penghentian saat konflik. Komponen profil memakai tema yang ada. Empat panduan UI eksternal tidak tersedia di .agents/skills.
+
+Typecheck dan lint mobile lulus. Jest 200/200, backend 8/8, typecheck dan tes web terpisah 54/54. Simulasi dua perangkat lokal mencakup pengiriman ulang, alokasi, anggaran, saham, emas dan konflik. Belum ada login Google nyata atau tes dua ponsel. Tanpa APK, ADB atau emulator. Batas, risiko, cara mencoba dan penghentian uji ada di [panduan 17.3 dan 17.4](HANDOFF_17_3_4.md).
+
+### APK internal 17.4 untuk uji manual
+
+Build ARM64 dengan StagingAuth dan OnlinePrices berhasil. Hasil lokal dist/internal/Noto-Staging.apk berukuran 53.698.089 byte dengan SHA-256 F005B210968B32B4923BBC9ACCB1A7B94A7D44B1326DDBB9C0EF2B9803114247. Paket, versionCode 1 dan sertifikat debug sama dengan Noto-Internal-Prices.apk. Verifikasi tanda tangan, manifest, konfigurasi staging, penanda sinkronisasi dan checksum lulus. Belum diinstal, tanpa emulator atau ADB. Cadangkan data sebelum memperbarui dan uji dengan profil sintetis sesuai HANDOFF_17_3_4.md.

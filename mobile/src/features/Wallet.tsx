@@ -1,3 +1,4 @@
+import { portfolioEnabled } from "../data/portfolio";
 import { useMemo, useState } from "react";
 import { View, Text, StyleSheet, useWindowDimensions } from "react-native";
 import Svg, { Circle, Path, Defs, LinearGradient, Stop } from "react-native-svg";
@@ -12,7 +13,8 @@ import { useAccess } from "../ui/access";
 import { useDemo } from "../ui/session";
 import { locale } from "../ui/copy";
 import { Button, Page, Card, ProtectedAmount } from "../ui/components";
-import { Icon, Sunrise } from "../ui/Art";
+import { Peaks } from "../ui/PortfolioArt";
+import { Icon } from "../ui/Art";
 import { color, ui } from "../ui/theme";
 import { Line, useWallet, type Totals } from "./WalletParts";
 import { CreditList } from "./Credit";
@@ -40,6 +42,11 @@ function Content({ totals }: { totals: Totals }) {
   const { accounts, summary: s, book, day, money, t, show, language } = useWallet(totals, currency);
   const { fontScale, width } = useWindowDimensions();
   const compact = width / fontScale < 282;
+  const maxPairLen = Math.max(money(s.assets).length, money(s.debt).length);
+  // Page and card margins consume 64 dp, then each column has 12 dp for spacing.
+  const columnWidth = (Math.min(width, 620) - 64) / 2 - 12;
+  const stackPair =
+    width / fontScale < 268 || fontScale >= 1.65 || columnWidth < maxPairLen * fontScale * 7.2;
   const overview = tab === "overview";
   const active = accounts.filter((a) => !a.archived);
   const past = accounts.filter((a) => a.archived);
@@ -123,9 +130,15 @@ function Content({ totals }: { totals: Totals }) {
         <View style={w.heroBody}>
           <View
             pointerEvents="none"
-            style={[StyleSheet.absoluteFill, (compact || fontScale > 1.35) && w.dim]}
+            style={[
+              StyleSheet.absoluteFill,
+              (compact ||
+                fontScale > 1.2 ||
+                money(overview ? s.netWorth : tab === "assets" ? s.assets : s.debt).length > 13) &&
+                w.dim,
+            ]}
           >
-            <Sunrise />
+            <Peaks />
           </View>
           <Text style={[ui.label, w.light]}>{title}</Text>
           {tab !== "liabilities" && s.partialValuation && (
@@ -140,11 +153,25 @@ function Content({ totals }: { totals: Totals }) {
           />
         </View>
         {overview && (
-          <View style={w.pair}>
-            {(["assets", "liabilities"] as const).map((k) => (
-              <Button key={k} style={w.column} onPress={() => setTab(k)}>
+          <View style={[w.pair, stackPair && w.pairVertical]}>
+            {(["assets", "liabilities"] as const).map((k, index) => (
+              <Button
+                key={k}
+                style={[
+                  w.column,
+                  stackPair ? w.columnVertical : w.columnHalf,
+                  !stackPair && index === 0 && w.columnLeft,
+                  index === 1 && (stackPair ? w.dividerTop : w.columnRight),
+                ]}
+                onPress={() => setTab(k)}
+              >
                 <Text style={[ui.body, w.light, w.caption]}>{t[k]}</Text>
-                <Text style={[ui.amount, w.light, w.pairAmount]}>
+                <Text
+                  style={[ui.amount, w.light, w.pairAmount]}
+                  numberOfLines={stackPair ? undefined : 1}
+                  adjustsFontSizeToFit={!stackPair}
+                  minimumFontScale={0.62}
+                >
                   {money(k === "assets" ? s.assets : s.debt)}
                 </Text>
               </Button>
@@ -258,16 +285,29 @@ function Content({ totals }: { totals: Totals }) {
                 />
               </View>
             ))}
-            <Line
-              icon="investment"
-              label={t.stock}
-              value={s.stocks.positions.length ? money(s.stocks.value) : undefined}
-              onPress={() => show({ stock: "overview", currency })}
-            />
+            {(currency === "IDR" ||
+              portfolioEnabled() ||
+              s.stocks.positions.some((p) => p.units)) && (
+              <Line
+                icon="investment"
+                label={t.stock}
+                value={s.stocks.positions.length ? money(s.stocks.value) : undefined}
+                hint={
+                  s.stocks.positions.some((p) => p.units && !p.priced) ? t.partialStock : undefined
+                }
+                onPress={
+                  portfolioEnabled()
+                    ? () => show({ stock: "overview", currency })
+                    : currency === "IDR"
+                      ? () => show("idx")
+                      : undefined
+                }
+              />
+            )}
             {currency === "IDR" && (
               <Line
                 icon="gold"
-                label={t.gold}
+                label={portfolioEnabled() ? t.gold : t.priceGold}
                 value={
                   !s.gold.held.length
                     ? undefined
@@ -275,7 +315,11 @@ function Content({ totals }: { totals: Totals }) {
                       ? t.goldMissing
                       : money(s.gold.value)
                 }
-                onPress={() => show({ gold: "overview" })}
+                onPress={
+                  portfolioEnabled()
+                    ? () => show({ gold: "overview" })
+                    : () => show({ bullion: "" })
+                }
               />
             )}
             {!!s.receivable && (
@@ -468,26 +512,54 @@ const w = StyleSheet.create({
   vertical: { flexDirection: "column", alignItems: "stretch" },
   selected: { backgroundColor: color.coffee },
   hero: { backgroundColor: color.coffee, borderRadius: 18, overflow: "hidden" },
-  heroBody: { minHeight: 94, padding: 16, justifyContent: "center", gap: 4 },
+  heroBody: {
+    minHeight: 78,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 10,
+    justifyContent: "center",
+    gap: 2,
+  },
   dim: { opacity: 0.28 },
   light: { color: color.cream },
   pair: {
-    ...ui.row,
-    flexWrap: "wrap",
+    flexDirection: "row",
+    flexWrap: "nowrap",
+    alignItems: "stretch",
     marginHorizontal: 16,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderTopWidth: 1,
     borderColor: "#A68768",
-    columnGap: 12,
-    rowGap: 4,
+  },
+  pairVertical: {
+    flexDirection: "column",
   },
   column: {
     alignItems: "flex-start",
-    flexGrow: 1,
-    flexBasis: "auto",
-    maxWidth: "100%",
-    minWidth: "44%",
+    justifyContent: "center",
     gap: 2,
+    paddingVertical: 4,
+    minHeight: 48,
+  },
+  columnHalf: {
+    flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
+  },
+  columnLeft: {
+    paddingRight: 12,
+  },
+  columnVertical: {
+    width: "100%",
+  },
+  columnRight: {
+    paddingLeft: 12,
+  },
+  dividerTop: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: "#A68768",
+    paddingTop: 6,
+    marginTop: 2,
   },
   caption: { fontSize: 12 },
   pairAmount: { fontSize: 15, maxWidth: "100%" },

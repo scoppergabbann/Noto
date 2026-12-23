@@ -16,15 +16,42 @@ import {
 
 export function previewStock(book: Book, e: StockEntry, today: string) {
   check(e.kind === "stock" && calendarDay(e.date) <= today, "Invalid recording date");
-  if ("account" in e) {
+  if (
+    (e.action === "holding" && e.mode !== undefined) ||
+    (e.action !== "holding" && "broker" in e)
+  ) {
+    check(e.date === today, "Invalid IDX date");
+    if ("account" in e)
+      check(
+        book.accounts.some(
+          (a) => a.id === e.account && !a.archived && a.currency === "IDR" && a.type !== "asset",
+        ),
+        "Inactive account",
+      );
+  } else if (e.action === "holding" || "account" in e) {
+    const account = e.action === "holding" ? e.broker : e.account;
+    if (e.action === "holding") {
+      // Backdating must not turn an already recorded purchase into a second opening position.
+      check(
+        !book.events.some(
+          (x) =>
+            x.kind === "stock" &&
+            x.ticker === e.ticker &&
+            (x.action === "holding"
+              ? x.broker === account
+              : "account" in x && x.account === account),
+        ),
+        "Position already recorded",
+      );
+    }
     check(
       book.accounts.some(
-        (a) => a.id === e.account && !a.archived && a.type === "rdn" && a.currency === e.currency,
+        (a) => a.id === account && !a.archived && a.type === "rdn" && a.currency === e.currency,
       ),
       "Inactive broker",
     );
     check(
-      !book.events.some((x) => x.kind === "opening" && x.account === e.account && x.date > e.date),
+      !book.events.some((x) => x.kind === "opening" && x.account === account && x.date > e.date),
       "Before opening",
     );
   }
@@ -50,6 +77,12 @@ export type StockDraft = {
   sector: string;
   watched: boolean;
 };
+export function averageHundredths(input: string) {
+  const raw = input.trim().replace(/^Rp\s*/i, "");
+  // Indonesian grouping, or an ungrouped price with up to two decimal places.
+  const price = /^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw) ? raw.replace(/\./g, "") : raw;
+  return decimal(price, 2);
+}
 export function stockEntry(d: StockDraft): StockEntry {
   const { action, currency, account } = d;
   const exchange = market(currency);
@@ -64,6 +97,15 @@ export function stockEntry(d: StockDraft): StockEntry {
     amount: 0,
   } as const;
   switch (action) {
+    case "holding":
+      check(currency === "IDR" && d.lots, "Invalid opening position");
+      return {
+        ...base,
+        action,
+        broker: account,
+        lots: decimal(d.quantity, 0),
+        averageHundredths: averageHundredths(d.price),
+      };
     case "journal":
       return { ...base, action, note: d.note.trim() };
     case "watch":

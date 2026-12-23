@@ -1,3 +1,8 @@
+import { Bullion } from "./Bullion";
+import { GoogleAccount } from "./GoogleAccount";
+import { Idx } from "./Idx";
+import { portfolioEnabled } from "../data/portfolio";
+import { useState } from "react";
 import {
   ActivityIndicator,
   StyleSheet,
@@ -6,6 +11,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+
 import { Icon } from "../ui/Art";
 import { Button, Card, TransactionRow } from "../ui/components";
 import { useDemo } from "../ui/session";
@@ -16,7 +22,7 @@ import { Gold } from "./Gold";
 import { Stocks } from "./Stocks";
 import { QuickAdd, TypeGrid } from "./QuickAdd";
 import { useAccess } from "../ui/access";
-import { UnlockSheet } from "./Pin";
+import { UnlockSheet, PinPad } from "./Pin";
 import { Calculation } from "./BalanceDeck";
 import { TransactionPanelView } from "./Receipt";
 import { WalletSheet } from "./WalletSheet";
@@ -62,12 +68,28 @@ function Options<T extends string>({
 }
 
 function Profile() {
-  const { profile, totals, lock, exit, capture } = useAccess();
+  const { profile, totals, lock, exit, capture, preferences, google } = useAccess();
   const { t, show, language, setLanguage, currency, setCurrency } = useDemo();
   return (
     <>
-      <Text style={ui.heading}>{t[profile]}</Text>
-      <Text style={ui.body}>{t.localOnly}</Text>
+      <View style={{ backgroundColor: color.coffee, borderRadius: 18, padding: 16, gap: 6 }}>
+        <Text style={[ui.heading, { color: color.cream }]}>
+          {totals?.settings.name || t[profile]}
+        </Text>
+        <Text style={[ui.body, { color: color.cream }]}>{t.localOnly}</Text>
+      </View>
+      {totals && google && <GoogleAccount account={google} />}
+      {totals && (
+        <>
+          {(["settings", "files"] as const).map((k) => (
+            <Button key={k} style={ui.row} onPress={() => show(k)}>
+              <Icon name={k === "settings" ? "edit" : "wallet"} tint={color.action} />
+              <Text style={[ui.link, ui.grow]}>{t[k]}</Text>
+              <Icon name="next" size={16} />
+            </Button>
+          ))}
+        </>
+      )}
       <Button style={ui.row} onPress={() => (totals ? lock() : show("privacy"))}>
         <Icon name="lock" tint={color.action} />
         <Text style={ui.link}>{totals ? t.lockNow : t.unlock}</Text>
@@ -111,6 +133,13 @@ function Profile() {
           )}
         </View>
       )}
+      {!!totals && (
+        <Button style={ui.row} onPress={() => show("reminders")}>
+          <Icon name="calendar" tint={color.action} />
+          <Text style={[ui.link, ui.grow]}>{t.reminders}</Text>
+          <Icon name="next" size={16} />
+        </Button>
+      )}
       <Options
         title={t.language}
         choices={[
@@ -118,7 +147,7 @@ function Profile() {
           { label: "Bahasa Indonesia", value: "id" },
         ]}
         selected={language}
-        onSelect={setLanguage}
+        onSelect={(v) => (totals ? preferences({ language: v }) : setLanguage(v))}
       />
       <Options
         title={t.currency}
@@ -127,7 +156,7 @@ function Profile() {
           { label: "USD", value: "USD" },
         ]}
         selected={currency}
-        onSelect={setCurrency}
+        onSelect={(v) => (totals ? preferences({ currency: v }) : setCurrency(v))}
       />
       {__DEV__ && !!totals && (
         <Button onPress={() => show("examples")}>
@@ -170,10 +199,38 @@ function Examples() {
   );
 }
 
+function ResetDemo() {
+  const { reset, wait } = useAccess();
+  const { t, show } = useDemo();
+  const [confirm, setConfirm] = useState(false);
+  const [wrong, setWrong] = useState(false);
+  return (
+    <Sheet title={t.resetDemo} onBack={() => show("profile")}>
+      <Text style={ui.body}>{t.resetWarn}</Text>
+      {confirm ? (
+        <>
+          <Text style={ui.label}>{wrong ? t.wrongPin : t.enterPin}</Text>
+          <PinPad wait={wait} submit={(pin) => setWrong(!reset(pin))} />
+        </>
+      ) : (
+        <Button onPress={() => setConfirm(true)}>
+          <Text style={[ui.label, styles.error]}>{t.resetDemo}</Text>
+        </Button>
+      )}
+      <Button onPress={() => show("profile")}>
+        <Text style={ui.link}>{t.cancelRestore}</Text>
+      </Button>
+    </Sheet>
+  );
+}
+
 export function Panels() {
   const { t, panel, show, currency } = useDemo();
-  const { totals, profile, reset } = useAccess();
+  const { totals, profile } = useAccess();
   if (!panel) return null;
+  if (typeof panel === "object" && "bullion" in panel)
+    return totals ? <Bullion initial={panel.bullion} totals={totals} /> : <UnlockSheet />;
+  if (panel === "idx") return totals ? <Idx totals={totals} /> : <UnlockSheet />;
   if (panel === "saved")
     return (
       <Sheet title={t.saved}>
@@ -182,32 +239,53 @@ export function Panels() {
         </Button>
       </Sheet>
     );
-  if (panel === "reset")
-    return profile !== "demo" ? null : (
-      <Sheet title={t.resetDemo} onBack={() => show("profile")}>
-        <Text style={ui.body}>{t.resetWarn}</Text>
-        <Button onPress={reset}>
-          <Text style={[ui.label, styles.error]}>{t.resetDemo}</Text>
-        </Button>
-        <Button onPress={() => show("profile")}>
-          <Text style={ui.link}>{t.cancelRestore}</Text>
-        </Button>
-      </Sheet>
-    );
+  if (panel === "reset") return profile === "demo" ? <ResetDemo /> : null;
+  if (panel === "settings" || panel === "files") {
+    if (__DEV__) {
+      if (!totals) return <UnlockSheet />;
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- local development tools only
+      const { Settings, Files }: typeof import("./Settings") = require("./Settings");
+      return panel === "settings" ? <Settings totals={totals} /> : <Files totals={totals} />;
+    }
+    return null;
+  }
+  if (panel === "reminders") {
+    if (__DEV__) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep demo scheduling out of release
+      const { Reminders }: typeof import("./Reminders") = require("./Reminders");
+      return totals ? <Reminders totals={totals} /> : <UnlockSheet />;
+    }
+    return null;
+  }
   if (panel === "profile")
     return (
       <Sheet inline title={t.profile}>
         <Profile />
       </Sheet>
     );
+  if (typeof panel === "object" && "scan" in panel) {
+    if (!totals) return <UnlockSheet />;
+    if (__DEV__) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- exclude receipt demo from release
+      const { ReceiptPanel }: typeof import("./ReceiptPanel") = require("./ReceiptPanel");
+      return <ReceiptPanel totals={totals} initial={panel.scan} />;
+    }
+    return null;
+  }
+  if (
+    !portfolioEnabled() &&
+    (panel === "investment" ||
+      (typeof panel === "object" &&
+        ("market" in panel ||
+          "stock" in panel ||
+          "gold" in panel ||
+          ("broker" in panel && panel.broker))))
+  )
+    return null;
   if (typeof panel === "object" && "market" in panel)
     return totals ? <Market initial={panel.market} totals={totals} /> : <UnlockSheet />;
   if (typeof panel === "object" && "gold" in panel) {
-    return totals ? (
-      <Gold key={JSON.stringify(panel)} panel={panel} totals={totals} />
-    ) : (
-      <UnlockSheet />
-    );
+    return totals ? <Gold panel={panel} totals={totals} /> : <UnlockSheet />;
   }
   if (panel === "investment" || (typeof panel === "object" && "stock" in panel)) {
     const value = panel === "investment" ? { stock: "record" as const, currency } : panel;

@@ -1,3 +1,4 @@
+import { portfolioEnabled } from "../data/portfolio";
 import { useRouter } from "expo-router";
 import { ActivityRow } from "./Activity";
 import { useEffect, useState } from "react";
@@ -241,10 +242,17 @@ export function Home() {
         ))}
       </View>
 
+      {totals?.activity.reminders?.schedules.some((s) => !s.cancelled && s.next <= totals.day) && (
+        <Button style={ui.row} onPress={() => show("reminders")}>
+          <Icon name="calendar" tint={color.action} />
+          <Text style={[ui.link, ui.grow]}>{t.reviewSchedules}</Text>
+          <Icon name="next" size={16} />
+        </Button>
+      )}
       <Budget />
       <Bills />
       <Activity />
-      <Investments />
+      {portfolioEnabled() && <Investments />}
     </Page>
   );
 }

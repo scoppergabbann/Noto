@@ -1,6 +1,41 @@
-# Harga pasar dan kurs · Phase 11
+# Harga pasar dan kurs · Phase 16.9
 
-Noto memakai empat adapter simulasi lokal dan input manual. Semua angka contoh dibuat untuk pengujian. Tidak ada pengambilan harga pasar lewat jaringan, akun vendor, token, paket berbayar atau koneksi ke backend. Dokumentasi penyedia di bawah digunakan untuk mengevaluasi kandidat sebelum integrasi mendatang.
+## Validasi harga online
+
+- Harga IDX bertanggal Jumat yang masih dikirim Yahoo bisa dipakai hingga Senin WIB. Tanggal sumber tetap Jumat. Mulai Minggu, penanda tersimpan tetap muncul. Mulai Selasa, harga Jumat tidak digunakan untuk penilaian baru. Aturan ini belum memperhitungkan libur bursa tambahan.
+- Produk yang hilang dari respons valid terbaru tetap ada di cache sebagai harga lama. Detail, daftar dan grafik emas menandai buyback tersimpan ketika data tidak cocok dengan kutipan terbaru atau layanan gagal. Harga manual tetap mengikuti pilihan pengguna.
+- Uji perangkat pada profil percobaan selain Jelajahi Demo. Aktifkan harga online, periksa waktu kutipan saham dan kecocokan merek serta berat emas. Putuskan jaringan, buka kembali setelah cache kedaluwarsa dan periksa harga tersimpan. Pastikan saldo kas tidak berubah.
+
+## Dompet → Aset → Emas
+
+Halaman Emas memakai preferensi harga online per profil yang sama dengan Saham. Saat aktif, hanya katalog emas yang diminta. Noto memeriksa cache saat halaman dibuka dan setiap 15 menit selama terbuka. Cache berlaku 6 jam dengan batas 12 siklus per hari WIB. Menutup halaman atau mengunci sesi menghentikan pemantauan.
+
+Pencocokan otomatis mengharuskan merek serta berat produk sesuai dengan data Galeri 24. Tidak ada penggantian merek. Input harga per gram berlaku untuk satu merek, termasuk merek buatan pengguna. Pilih Otomatis untuk kembali ke harga produk terakhir yang tersedia. Grafik dibentuk dari observasi nyata di jurnal untuk produk terpilih. Periode pendek menggunakan 7 atau 30 hari, periode panjang 183 atau 365 hari. Tanpa dua tanggal harga, grafik menampilkan keterangan.
+
+## Dompet → Aset → Saham
+
+Pada profil Mulai Baru atau Pengaturan Terpandu dengan dukungan internet, aktifkan **Harga online IDX** di halaman Saham. Pilihan memakai preferensi harga profil yang sudah ada. Explore Demo dan varian offline tidak menghubungi penyedia. Halaman lama, harga emas, kurs dan pemantauan target tidak diaktifkan.
+
+- Noto meminta dua kelompok tetap berisi 20 kode IDX saat halaman aktif dibuka, lalu setiap 5 menit. Pemeriksaan berhenti ketika halaman ditutup, aplikasi berpindah ke latar belakang atau profil terkunci. Permintaan aktif dibatalkan. Daftar kode bukan daftar posisi milik pengguna.
+- Batas internal IDX online 288 siklus per hari WIB, jeda satu menit saat dibuka kembali, ditambah jeda kegagalan dan kuota dari layanan harga. Hasil sebagian atau kuota dapat menunda siklus satu jam. Waktu di layar mengikuti waktu kutipan sumber. Yahoo dapat terlambat.
+- Cache lokal dan catatan penilaian terpisah. Harga terakhir tetap ada saat offline. Harga manual lama dipertahankan. Untuk posisi tanpa harga, nilai estimasi memakai modal dan laba mengambang tidak ditampilkan. Kode di luar katalog tetap dapat dicatat.
+
+## Arsip konfigurasi Phase 16.4
+
+Bagian berikut menjelaskan alur sebelum menu investasi lama dinonaktifkan.
+
+## Harga online opsional
+
+Dari profil uji Mulai Baru atau Pengaturan Terpandu dengan akses internet, buka Harga pasar → IDX atau Emas dan aktifkan **Harga online IDX dan emas**. Satu sakelar mengatur kedua sumber. Explore Demo memakai tanggal tetap dan tetap simulasi. Saham AS dan kurs memakai simulasi atau input manual.
+
+- **IDX** memakai [Yahoo Finance Spark](https://query1.finance.yahoo.com/v7/finance/spark?symbols=BBCA.JK,BBRI.JK&range=5d&interval=1d). Adaptor eksperimental meminta dua kelompok tetap berisi 20 kode per kelompok. Daftar lengkap di [online.ts](../src/data/online.ts). Noto memeriksa simbol .JK, bursa JKT, saham, IDR, harga reguler dan waktu sumber. Endpoint dapat berubah, dibatasi atau terlambat.
+- **Emas** memakai [Logam Mulia API](https://github.com/iamutaki/logam-mulia-api) untuk [data Galeri 24](https://logam-mulia-api.iamutaki.workers.dev/api/prices/galeri24). Hanya buyback per keping Antam, UBS atau Galeri24 standar dengan berat yang sama persis. Tanggal sumber memakai hari WIB. Data harian tanpa jam tidak dianggap sebagai harga intraday. Produk Pegadaian, Toko Emas Gadjah, Hartadinata dan varian khusus tetap manual.
+- **Valuasi** diperbarui saat membuka PIN, membuka harga pasar, memilih perbarui, atau saat pemeriksaan berkala 15 menit selama profil terbuka. Pemeriksaan memakai cache 1 jam untuk IDX dan 6 jam untuk emas, batas 12 siklus per sumber per hari WIB. Cache online dan simulasi terpisah. Harga yang sudah berumur dua hari kalender ditandai lama. Ketika sumber gagal, nilai terakhir tetap tercatat. Sumber manual yang aktif dipertahankan.
+- **Cakupan** hanya untuk evaluasi internal memakai profil serta kepemilikan sintetis. Periksa izin data dan ketentuan penyedia sebelum distribusi. Tidak ada harga langsung yang dijamin atau transaksi ke sekuritas.
+
+## Mode lokal Phase 11
+
+Tanpa opsi online, Noto memakai empat adapter simulasi lokal dan input manual. Bagian berikut mencatat perilaku simulasi dan evaluasi awal penyedia.
 
 ## Sumber dalam demo
 

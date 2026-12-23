@@ -82,12 +82,8 @@ export function UnlockSheet() {
     >
       {forgot ? (
         <>
-          <Text style={ui.body}>{access.profile === "demo" ? t.resetWarn : t.noRecovery}</Text>
-          {access.profile === "demo" && (
-            <Button onPress={access.reset}>
-              <Text style={styles.warning}>{t.resetDemo}</Text>
-            </Button>
-          )}
+          <Text style={ui.body}>{t.noRecovery}</Text>
+          <Text style={ui.body}>{t.recoveryInfo}</Text>
           <Button onPress={() => access.exit(true)}>
             <Text style={ui.link}>{t.switchProfile}</Text>
           </Button>

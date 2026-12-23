@@ -1,3 +1,4 @@
+import { portfolioEnabled } from "../data/portfolio";
 import { useMemo, useState } from "react";
 import { Text, View, StyleSheet, useWindowDimensions } from "react-native";
 import Svg, { Circle } from "react-native-svg";
@@ -14,7 +15,8 @@ import { useAccess } from "../ui/access";
 import { Card, Page, Button } from "../ui/components";
 import { displayDate, locale } from "../ui/copy";
 import { color, ui } from "../ui/theme";
-import { Icon, Sunrise } from "../ui/Art";
+import { Analysis } from "../ui/PortfolioArt";
+import { Icon } from "../ui/Art";
 import { Action, Line, type Totals, useWallet } from "./WalletParts";
 import { Trend } from "./Wallet";
 import { Calendar, activityTarget, categoryOf } from "./Activity";
@@ -131,9 +133,6 @@ function Content({ totals }: { totals: Totals }) {
         ))}
       </View>
       <View style={s.hero}>
-        <View pointerEvents="none" style={s.sky}>
-          <Sunrise />
-        </View>
         {metrics.map((key) => (
           <Button
             key={key}
@@ -150,7 +149,16 @@ function Content({ totals }: { totals: Totals }) {
           </Button>
         ))}
         {r.from && (
-          <View style={s.footer}>
+          <View style={[s.footer, width / fontScale >= 350 && { paddingRight: 70 }]}>
+            {width / fontScale >= 350 && (
+              <View
+                pointerEvents="none"
+                importantForAccessibility="no-hide-descendants"
+                style={{ position: "absolute", bottom: 0, right: -10, width: 80, height: 52 }}
+              >
+                <Analysis />
+              </View>
+            )}
             {(["cashIn", "cashOut"] as const).map((k) => (
               <View key={k} style={s.half}>
                 <Text style={s.caption}>{t[k]}</Text>
@@ -421,7 +429,7 @@ function Explore({ ctx, metric }: { ctx: Context; metric: Metric }) {
               label={label}
               hint={detail.join(" · ")}
               value={money(l.amount)}
-              onPress={() => show(activityTarget(row))}
+              onPress={activityTarget(row) ? () => show(activityTarget(row)) : undefined}
             />
           );
         })}
@@ -525,22 +533,24 @@ function Health({ ctx }: { ctx: Context }) {
           </>
         )}
       </Card>
-      <Card compact>
-        <Text style={ui.heading}>{t.investment}</Text>
-        {day !== r.asOf && <Text style={ui.body}>{t.currentLinks}</Text>}
-        <Line
-          label={t.stock}
-          value={money(r.stocks)}
-          onPress={() => show({ stock: "overview", currency })}
-        />
-        {currency === "IDR" && (
+      {portfolioEnabled() && (
+        <Card compact>
+          <Text style={ui.heading}>{t.investment}</Text>
+          {day !== r.asOf && <Text style={ui.body}>{t.currentLinks}</Text>}
           <Line
-            label={t.gold}
-            value={r.gold === null ? "—" : money(r.gold)}
-            onPress={() => show({ gold: "overview" })}
+            label={t.stock}
+            value={money(r.stocks)}
+            onPress={() => show({ stock: "overview", currency })}
           />
-        )}
-      </Card>
+          {currency === "IDR" && (
+            <Line
+              label={t.gold}
+              value={r.gold === null ? "—" : money(r.gold)}
+              onPress={() => show({ gold: "overview" })}
+            />
+          )}
+        </Card>
+      )}
     </>
   );
 }
@@ -652,7 +662,7 @@ function Wrapped({ ctx, year }: { ctx: Context; year: string }) {
     <Card compact>
       <View style={[s.hero, { padding: 16, gap: 6 }]}>
         <View style={s.sky} pointerEvents="none">
-          <Sunrise />
+          <Analysis />
         </View>
         <Text style={[ui.heading, s.gold]}>Noto Wrapped {year}</Text>
         <Text style={s.caption}>
@@ -696,7 +706,7 @@ const s = StyleSheet.create({
   stack: { flexDirection: "column", alignItems: "stretch" },
   light: { color: color.cream },
   gold: { color: "#FFD398" },
-  sky: { position: "absolute", top: 0, left: 0, right: 0, height: 152, opacity: 0.23 },
+  sky: { position: "absolute", top: 4, right: 4, width: 80, height: 52, opacity: 0.2 },
   hero: { borderRadius: 18, backgroundColor: color.coffee, padding: 6, overflow: "hidden" },
   metric: { ...ui.row, flexWrap: "wrap", paddingHorizontal: 10, paddingVertical: 7, rowGap: 2 },
   right: { marginLeft: "auto", maxWidth: "100%", textAlign: "right" },

@@ -20,6 +20,59 @@ import { StockForm } from "./StockForm";
 type Context = ReturnType<typeof useWallet>;
 type Instrument = Context["summary"]["stocks"]["instruments"][number];
 
+type Position = Context["summary"]["stocks"]["positions"][number];
+function average(p: Position) {
+  return "Rp" + stockNumber(Math.round((p.cost / (p.units / shareScale)) * 100) / 100, "id");
+}
+function performance(p: Position, ctx: Context) {
+  if (!p.priced) return ctx.t.noPrice;
+  const pct = p.cost
+    ? new Intl.NumberFormat(locale[ctx.language], {
+        style: "percent",
+        maximumFractionDigits: 2,
+        signDisplay: "exceptZero",
+      }).format(p.unrealized / p.cost)
+    : "";
+  return [ctx.money(p.unrealized), pct].filter(Boolean).join(" · ");
+}
+function Holding({ ctx, p, open }: { ctx: Context; p: Position; open: () => void }) {
+  const { t, language, name, money, summary } = ctx;
+  const mark = summary.stocks.instruments.find((i) => i.ticker === p.ticker)?.prices.at(-1);
+  const lots = stockNumber(p.units / shareScale / lotSize("IDX"), language);
+  return (
+    <View style={styles.divider}>
+      <Line
+        label={p.ticker + " · " + name(p.account)}
+        hint={lots + " lot · " + t.avgCost + " " + average(p)}
+        value={money(p.value)}
+        onPress={open}
+      />
+      {mark ? (
+        <>
+          <Line
+            label={t.lastPrice}
+            hint={
+              displayDate(mark.date, language) +
+              " · " +
+              (mark.source === "yahoo"
+                ? "Yahoo Finance"
+                : mark.source === "demo"
+                  ? t.marketSample
+                  : mark.source === "trade"
+                    ? t.tradeMark
+                    : t.quote)
+            }
+            value={money(Math.round(mark.price / mark.divisor))}
+          />
+          <Line label={t.unrealized} value={performance(p, ctx)} warn={p.unrealized < 0} />
+        </>
+      ) : (
+        <Text style={ui.body}>{t.atCost}</Text>
+      )}
+    </View>
+  );
+}
+
 function Hero({ title, value, hint }: { title: string; value: string; hint?: string }) {
   return (
     <View style={styles.hero}>
@@ -82,7 +135,13 @@ function PriceChart({ ctx, item }: { ctx: Context; item: Instrument }) {
     <>
       <Line
         label={
-          last.source === "demo" ? t.marketSample : last.source === "quote" ? t.quote : t.tradeMark
+          last.source === "yahoo"
+            ? "Yahoo Finance"
+            : last.source === "demo"
+              ? t.marketSample
+              : last.source === "quote"
+                ? t.quote
+                : t.tradeMark
         }
         hint={displayDate(end, language)}
         value={ctx.money(Math.round(last.price / last.divisor))}
@@ -154,6 +213,12 @@ function History({ ctx, item }: { ctx: Context; item: Instrument }) {
         .filter((e) => filter === "all" || filter === e.action)
         .map((e) => {
           const text = [displayDate(e.date, language)];
+          if (e.action === "holding")
+            text.push(
+              name(e.broker),
+              stockNumber(e.lots, language) + " lot",
+              t.avgCost + " Rp" + stockNumber(e.averageHundredths / 100, "id"),
+            );
           if ("account" in e) text.push(name(e.account));
           if ("units" in e)
             text.push(stockNumber(e.units / shareScale, language) + " × " + money(e.price));
@@ -177,7 +242,13 @@ function History({ ctx, item }: { ctx: Context; item: Instrument }) {
             <View key={e.id} style={styles.divider}>
               <Line
                 label={
-                  "demoAt" in e ? t.marketSample : e.action === "split" ? t.stockSplit : t[e.action]
+                  "demoAt" in e
+                    ? e.provider
+                      ? "Yahoo Finance"
+                      : t.marketSample
+                    : e.action === "split"
+                      ? t.stockSplit
+                      : t[e.action]
                 }
                 hint={text.filter(Boolean).join(" · ")}
                 value={
@@ -238,9 +309,20 @@ function Detail({ ctx, item, panel }: { ctx: Context; item: Instrument; panel: S
                 : undefined
             }
           />
-          {p.average !== null && <Line label={t.avgCost} value={money(p.average)} />}
+          {p.average !== null && (
+            <Line label={t.avgCost} value={exchange === "IDX" ? average(p) : money(p.average)} />
+          )}
+          {exchange === "IDX" && !!p.units && <Line label={t.invested} value={money(p.cost)} />}
           <Line label={t.portfolioValue} value={money(p.value)} />
-          <Line label={t.unrealized} value={money(p.unrealized)} warn={p.unrealized < 0} />
+          {p.priced ? (
+            <Line
+              label={t.unrealized}
+              value={exchange === "IDX" ? performance(p, ctx) : money(p.unrealized)}
+              warn={p.unrealized < 0}
+            />
+          ) : (
+            <Text style={ui.body}>{t.atCost}</Text>
+          )}
           <Line label={t.realized} value={money(p.realized)} warn={p.realized < 0} />
           <Line label={t.dividend} value={money(p.dividends)} />
           {exchange === "US" && (
@@ -281,8 +363,10 @@ export function Stocks({ panel, totals }: { panel: StockPanel; totals: Totals })
   const held = s.positions.filter((p) => p.units > 0);
   const fx = s.fx;
   const idr = (n: number) => formatMoney(n, "IDR", language);
+  const atCost = held.some((p) => !p.priced);
   const hasOlderPrice = held.some(
-    (p) => s.instruments.find((i) => i.ticker === p.ticker)?.prices.at(-1)?.date !== ctx.day,
+    (p) =>
+      p.priced && s.instruments.find((i) => i.ticker === p.ticker)?.prices.at(-1)?.date !== ctx.day,
   );
   return (
     <Sheet full title={t.stock}>
@@ -315,31 +399,43 @@ export function Stocks({ panel, totals }: { panel: StockPanel; totals: Totals })
             <Hero
               title={t.portfolioValue + " · " + market(currency)}
               value={money(s.value)}
-              hint={t.unrealized + "  " + money(s.unrealized)}
+              hint={atCost ? t.partialStock : t.unrealized + "  " + money(s.unrealized)}
             />
           ) : (
             <Text style={ui.body}>{t.stockHelp}</Text>
           )}
           {hasOlderPrice && <Text style={ui.body}>{t.oldMark}</Text>}
-          <Action primary title={t.recordStock} run={() => record("buy")} />
+          {currency === "IDR" && (
+            <Action primary title={t.addHolding} run={() => record("holding")} />
+          )}
+          <Action primary={currency === "USD"} title={t.recordStock} run={() => record("buy")} />
           {held.length > 0 && (
             <Card compact>
               <Text style={ui.heading}>{t.holdings}</Text>
-              {held.map((p) => (
-                <Line
-                  key={JSON.stringify([p.account, p.ticker])}
-                  label={p.ticker}
-                  hint={
-                    name(p.account) +
-                    " · " +
-                    stockNumber(p.units / shareScale, language) +
-                    " " +
-                    t.units.toLowerCase()
-                  }
-                  value={money(p.value)}
-                  onPress={() => open(p.ticker)}
-                />
-              ))}
+              {held.map((p) =>
+                currency === "IDR" ? (
+                  <Holding
+                    key={JSON.stringify([p.account, p.ticker])}
+                    ctx={ctx}
+                    p={p}
+                    open={() => open(p.ticker)}
+                  />
+                ) : (
+                  <Line
+                    key={JSON.stringify([p.account, p.ticker])}
+                    label={p.ticker}
+                    hint={
+                      name(p.account) +
+                      " · " +
+                      stockNumber(p.units / shareScale, language) +
+                      " " +
+                      t.units.toLowerCase()
+                    }
+                    value={money(p.value)}
+                    onPress={() => open(p.ticker)}
+                  />
+                ),
+              )}
             </Card>
           )}
           {!!s.positions.length && (
@@ -387,12 +483,25 @@ export function Stocks({ panel, totals }: { panel: StockPanel; totals: Totals })
         </>
       ) : (
         <>
+          {stock === "holdings" && currency === "IDR" && (
+            <Action primary title={t.addHolding} run={() => record("holding")} />
+          )}
           <Field label={t.stockSearch} value={query} set={search} />
           {rows.length === 0 && (
             <Text style={ui.body}>{stock === "watchlist" ? t.watchEmpty : t.stockEmpty}</Text>
           )}
           {rows.map((i) => {
             const positions = s.positions.filter((p) => p.ticker === i.ticker);
+            if (stock === "holdings" && currency === "IDR" && positions.some((p) => p.units))
+              return (
+                <Card compact key={i.ticker}>
+                  {positions
+                    .filter((p) => p.units)
+                    .map((p) => (
+                      <Holding key={p.account} ctx={ctx} p={p} open={() => open(i.ticker)} />
+                    ))}
+                </Card>
+              );
             const price = i.prices.at(-1);
             const units = positions.reduce((n, p) => n + p.units / shareScale, 0);
             const hint = [

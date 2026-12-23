@@ -23,7 +23,7 @@ import { PinPad } from "./Pin";
 
 type Props = {
   device: LocalAccess;
-  ready: (profile: Profile, created: boolean) => void;
+  ready: (profile: Profile, created: boolean, google?: boolean) => void;
   switching: boolean;
   existing: Profile[];
   fail: () => void;
@@ -32,6 +32,7 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
   const { language, setLanguage, t } = useDemo();
   const { width, height, fontScale } = useWindowDimensions();
   const [choice, setChoice] = useState<Profile>();
+  const [google, setGoogle] = useState(false);
   const [opening, setOpening] = useState<Opening>();
   const [name, setName] = useState("");
   const [digits, setDigits] = useState("");
@@ -52,9 +53,10 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
     const handler = BackHandler.addEventListener("hardwareBackPress", back);
     return () => handler.remove();
   });
-  function choose(profile: Profile) {
+  function choose(profile: Profile, login = false) {
     try {
-      if (device.select(profile)) ready(profile, false);
+      setGoogle(login);
+      if (device.select(profile)) ready(profile, false, login);
       else setChoice(profile);
     } catch {
       fail();
@@ -74,7 +76,7 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
         return;
       }
       device.enroll(choice, proof, pin, opening);
-      ready(choice, true);
+      ready(choice, true, google);
     } catch {
       fail();
     }
@@ -111,12 +113,23 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
               <Text style={[ui.title, styles.center]} accessibilityRole="header">
                 {switching ? t.savedProfiles : t.welcome}
               </Text>
-              {(["demo", "fresh", "guided"] as const).map((p) => (
+              {device.provider && (
+                <Button
+                  onPress={() => choose("fresh", true)}
+                  style={[styles.option, styles.primary]}
+                >
+                  <Text style={[ui.heading, styles.inverse, styles.center]}>{t.googleLogin}</Text>
+                </Button>
+              )}
+              {(device.provider
+                ? (["fresh", "guided", "demo"] as const)
+                : (["demo", "fresh", "guided"] as const)
+              ).map((p) => (
                 <Button
                   key={p}
                   accessibilityHint={existing.includes(p) ? t.enterPin : t.newPin}
                   onPress={() => choose(p)}
-                  style={[styles.option, p === "demo" && styles.primary]}
+                  style={[styles.option, !device.provider && p === "demo" && styles.primary]}
                 >
                   <Icon
                     name={
@@ -128,21 +141,25 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
                             ? "plus"
                             : "allocation"
                     }
-                    tint={p === "demo" ? color.cream : color.action}
+                    tint={!device.provider && p === "demo" ? color.cream : color.action}
                   />
                   <Text
                     style={[
                       ui.heading,
                       styles.center,
                       styles.shrink,
-                      p === "demo" && styles.inverse,
+                      !device.provider && p === "demo" && styles.inverse,
                     ]}
                   >
-                    {t[p]}
+                    {device.provider && p === "fresh" && !existing.includes(p)
+                      ? t.googleGuest
+                      : t[p]}
                   </Text>
                 </Button>
               ))}
-              <Text style={[ui.body, styles.center]}>{t.localOnly}</Text>
+              <Text style={[ui.body, styles.center]}>
+                {device.provider ? t.googlePlan : t.localOnly}
+              </Text>
             </View>
           </SafeAreaView>
         </ScrollView>

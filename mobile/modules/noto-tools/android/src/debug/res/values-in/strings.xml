@@ -1,0 +1,7 @@
+<resources>
+  <string name="noto_quick">Noto · Catat cepat</string>
+  <string name="noto_expense">Pengeluaran</string>
+  <string name="noto_income">Pemasukan</string>
+  <string name="noto_capture">Pindai struk</string>
+  <string name="noto_reading">Membaca struk… </string>
+</resources>

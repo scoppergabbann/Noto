@@ -1,3 +1,4 @@
+import { portfolioEnabled } from "../data/portfolio";
 import { categories, type Target, type Transaction } from "../data/activity";
 import {
   calendarDay,
@@ -7,7 +8,7 @@ import {
   summarize,
   type Fund,
 } from "../../../shared/finance";
-import { Choice, goalName } from "./WalletParts";
+import { Choice, formatTemporal, goalName, IdrInput } from "./WalletParts";
 import { calculate } from "../data/calculator";
 import type { Operator } from "../ui/Keypad";
 import { useEffect, useState, useRef } from "react";
@@ -29,6 +30,7 @@ export function TypeGrid() {
   return (
     <View style={styles.grid}>
       {kinds
+        .filter((k) => portfolioEnabled() || k !== "investment")
         .filter((k) => totals || k === "expense" || k === "income")
         .map((kind) => (
           <Button
@@ -133,10 +135,13 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
         : kind === "refund" && parent?.kind === "expense"
           ? budgetCategories.filter((c) => parent.splits.some((p) => p.category === c))
           : [];
-  const choices = [...permitted].sort(
-    (a, b) =>
-      Number(data?.favorites.includes(b) ?? false) - Number(data?.favorites.includes(a) ?? false),
-  );
+  const labels = access.totals?.settings.labels;
+  const choices = [...permitted]
+    .filter((c) => kind === "refund" || source || !labels?.[c as keyof typeof labels]?.archived)
+    .sort(
+      (a, b) =>
+        Number(data?.favorites.includes(b) ?? false) - Number(data?.favorites.includes(a) ?? false),
+    );
   const [category, setCategory] = useState<string>(
     source?.kind === "expense"
       ? (source.splits[0]?.category ?? "other")
@@ -207,23 +212,30 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
     update: (text: string) => void,
     numeric = false,
     hint = label,
-  ) => (
-    <TextInput
-      style={styles.note}
-      accessibilityLabel={label}
-      placeholder={hint}
-      placeholderTextColor={color.muted}
-      value={text}
-      keyboardType={numeric ? "number-pad" : "default"}
-      autoComplete="off"
-      autoCorrect={false}
-      maxLength={numeric ? 15 : 120}
-      onChangeText={(v) => {
-        update(numeric ? v.replace(/\D/g, "") : v);
+  ) => {
+    const temporal = hint === "YYYY-MM-DD" ? "date" : hint === "HH:mm" ? "time" : undefined;
+    const props = {
+      style: styles.note,
+      accessibilityLabel: label,
+      placeholder: hint,
+      placeholderTextColor: color.muted,
+      value: text,
+      onChangeText: (v: string) => {
+        update(temporal ? formatTemporal(v, temporal) : numeric ? v.replace(/\D/g, "") : v);
         setError("");
-      }}
-    />
-  );
+      },
+    };
+    if (numeric && currency === "IDR") return <IdrInput {...props} />;
+    return (
+      <TextInput
+        {...props}
+        keyboardType={numeric || temporal ? "number-pad" : "default"}
+        autoComplete="off"
+        autoCorrect={false}
+        maxLength={temporal ? (temporal === "date" ? 10 : 5) : numeric ? 15 : 120}
+      />
+    );
+  };
   const canSave =
     !!request &&
     !!account &&
@@ -277,8 +289,16 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
         },
         edit,
       );
-    } catch {
-      setError(linked ? t.capError : edit ? t.conflict : t.writeError);
+    } catch (error) {
+      setError(
+        access.totals && error instanceof Error && error.message === "Check scheduled entry"
+          ? t.matchedBefore
+          : linked
+            ? t.capError
+            : edit
+              ? t.conflict
+              : t.writeError,
+      );
       submitting.current = false;
     }
   }
@@ -344,6 +364,19 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
             <Text style={[ui.heading, ui.grow]}>{t[kind]}</Text>
             <Icon name="down" />
           </Button>
+          {__DEV__ &&
+            data &&
+            kind === "expense" &&
+            !source &&
+            !digits &&
+            !pending &&
+            !merchant &&
+            !note &&
+            !details && (
+              <Button accessibilityLabel={t.scanReceipt} onPress={() => show({ scan: null })}>
+                <Icon name="scan" size={26} tint={color.action} />
+              </Button>
+            )}
           {!!data?.templates.length && (
             <Button accessibilityLabel={t.templates} onPress={() => setTemplates(!templates)}>
               <Icon name="star" tint={color.action} />
@@ -408,7 +441,12 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
               ]}
             >
               <Icon
-                name={parentCategory(c) ?? categories.income.find((k) => k === c) ?? "other"}
+                name={
+                  labels?.[c as keyof typeof labels]?.icon ??
+                  parentCategory(c) ??
+                  categories.income.find((k) => k === c) ??
+                  "other"
+                }
                 tint={
                   category === c || (kind === "expense" && main === c) ? color.cream : color.coffee
                 }

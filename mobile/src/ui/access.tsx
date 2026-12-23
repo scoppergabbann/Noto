@@ -5,15 +5,40 @@ import type { Target } from "../data/activity";
 export type Access = {
   capture: Omit<ReturnType<typeof import("./capture").useCapture>, "reset">;
   profile: Profile;
+  google?: ReturnType<LocalAccess["google"]>;
+  sync?: ReturnType<LocalAccess["sync"]>;
+  scan?: (source: "camera" | "gallery") => void;
   totals: ReturnType<LocalAccess["summary"]> | null;
+  routine: LocalAccess["routine"];
+  delivery: import("../data/alerts").Delivery;
+  enableDelivery: () => void;
   lock: () => void;
   refresh: () => void;
   refreshPrices: LocalAccess["refreshPrices"];
   marketState: LocalAccess["marketState"];
+  onlinePrices: LocalAccess["onlinePrices"];
+  setOnlinePrices: LocalAccess["setOnlinePrices"];
   applyPrice: LocalAccess["applyPrice"];
   setRate: LocalAccess["setRate"];
   exit: (switching: boolean) => void;
-  reset: () => void;
+  reset: (pin: string) => boolean;
+  preferences: LocalAccess["preferences"];
+  files: Pick<
+    LocalAccess,
+    | "backup"
+    | "backupStatus"
+    | "previewRestore"
+    | "restore"
+    | "report"
+    | "previewImport"
+    | "importRows"
+    | "attach"
+    | "attachment"
+    | "fileReceiver"
+    | "selected"
+    | "discard"
+  >;
+  reloadData: () => void;
   unlock: (pin: string) => boolean;
   wait: () => number;
   accounts: LocalAccess["accounts"];
@@ -26,6 +51,7 @@ export type Access = {
   savedMonth: LocalAccess["savedMonth"];
   saveMonth: LocalAccess["saveMonth"];
   wallet: LocalAccess["wallet"];
+  goldRecord: LocalAccess["goldRecord"];
   gold: LocalAccess["gold"];
   stock: LocalAccess["stock"];
   credit: LocalAccess["credit"];

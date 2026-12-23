@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
+  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+  <application>
+    <activity android:name="com.scoppergabbann.noto.demo.MainActivity">
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/noto_shortcuts"/>
+    </activity>
+    <activity android:name="expo.modules.noto.ReceiptScan" android:exported="false" android:screenOrientation="portrait"/>
+    <receiver android:name="expo.modules.noto.NotoWidget" android:exported="false" android:label="@string/noto_quick">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/noto_widget"/>
+    </receiver>
+  </application>
+</manifest>

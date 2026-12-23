@@ -1,0 +1,7 @@
+<resources>
+  <string name="noto_quick">Noto · Quick Add</string>
+  <string name="noto_expense">Expense</string>
+  <string name="noto_income">Income</string>
+  <string name="noto_capture">Scan receipt</string>
+  <string name="noto_reading">Reading receipt… </string>
+</resources>

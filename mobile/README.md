@@ -1,8 +1,29 @@
 # Noto Demo untuk Android
 
-Phase 12 menambahkan Analisis dengan tiga sudut pandang, rekap bulanan dan Noto Wrapped. Gunakan data fiktif dan PIN uji khusus. SQLite demo belum terenkripsi. Aplikasi tidak terhubung ke akun nyata.
+Phase 15 menambahkan pemindaian struk, widget dan pintasan Quick Add. Gunakan data fiktif dan PIN uji khusus. SQLite di Expo Go tetap tanpa enkripsi. Build development native mewajibkan SQLCipher dan memakai database terpisah. Aplikasi tidak terhubung ke akun nyata.
 
-Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi, saham, emas fisik dan pembayaran utang tersedia. Ketuk avatar N untuk mengganti bahasa dan mata uang input selama sesi ini. Masukkan USD dalam sen pada formulir rekening biasa, atau dalam dolar pada formulir Saham dan penambahan broker dari Saham. Saldo Beranda hanya menjumlahkan rekening IDR.
+Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi, saham, emas fisik dan pembayaran utang tersedia. Ketuk avatar N untuk mengganti bahasa dan mata uang input. Setelah unlock, pilihan disimpan per profil. Masukkan USD dalam sen pada formulir rekening biasa, atau dalam dolar pada formulir Saham dan penambahan broker dari Saham. Saldo Beranda hanya menjumlahkan rekening IDR.
+
+## APK internal offline · Phase 16
+
+**Noto** versi internal memakai paket `com.scoppergabbann.noto.internal`, skema `noto-internal`, penyimpanan terpisah dan data sintetis. APK ini untuk pengujian lokal. Pakai PIN uji baru. Jangan masukkan akun asli, struk asli atau backup pribadi.
+
+Jika APK sudah tersedia, lakukan langkah berikut dari folder `mobile`. Cocokkan SHA-256 dengan nilai yang diberikan bersama APK. Pakai perangkat uji yang belum memiliki paket internal untuk pengujian instalasi bersih.
+
+```powershell
+Get-FileHash .\dist\internal\Noto-Internal.apk -Algorithm SHA256
+adb devices
+adb install .\dist\internal\Noto-Internal.apk
+```
+
+Bila ada beberapa perangkat, gunakan `adb -s SERIAL install .\dist\internal\Noto-Internal.apk` dengan serial perangkat uji. Jika paket sudah ada, jangan menghapus data atau aplikasi pemilik. Untuk uji tanpa komputer, salin APK ke HP uji dan buka dari pengelola file.
+
+1. Putuskan USB, aktifkan mode pesawat dan pastikan Wi-Fi mati. Buka Noto dari launcher. Pastikan aplikasi mencapai Welcome tanpa Metro.
+2. Pilih **Explore Demo**. Buat PIN uji. Lihat status SQLCipher di profil, lalu coba satu transaksi. Tutup aplikasi dan buka lagi. Periksa penguncian sejak layar pertama dan kecocokan saldo setelah PIN.
+3. Coba widget, pintasan, recent apps, kamera ditolak, pemilihan gambar uji, impor ulang, backup lalu pemulihan pada profil uji berbeda. Gunakan bahasa EN dan ID, teks besar serta TalkBack. Coba gulir Activity setelah impor banyak transaksi.
+4. Catat model, versi Android, waktu buka, respons gulir, crash, perilaku izin, dan apakah gambar atau angka terlihat saat terkunci. Jangan bagikan PIN, kunci atau data pribadi.
+
+Untuk membuat ulang APK dari Windows gunakan PowerShell 7, JDK Android Studio, Android SDK 37 dengan Build Tools 37.0.0, Node dan npm. Dari `mobile` jalankan `pwsh -NoProfile -File .\scripts\build-internal.ps1`. Skrip membuat salinan sumber terbatas di direktori sementara, memasang dependensi dari lockfile dan memakai penandatanganan uji template Expo secara lokal. Unduhan dependensi dan alat build memerlukan internet jika cache belum lengkap. Skrip tidak memasang aplikasi ke perangkat dan tidak mengubah proyek Android development. Hasil yang lolos pemeriksaan tersimpan di `dist/internal/`. Jalankan ulang pemeriksaan dengan `pwsh -NoProfile -File .\scripts\verify-internal.ps1 -Apk .\dist\internal\Noto-Internal.apk`. Untuk APK HP ARM64 saja, tambahkan `-Architectures arm64-v8a` saat build dan verifikasi.
 
 ## Membuka layar di HP
 
@@ -22,6 +43,56 @@ Jika ikon roda gigi Expo Go menutupi avatar N, ketuk roda gigi, matikan **Tools 
 1. Buka profil uji dengan PIN, ketuk avatar **N** di Beranda, lalu aktifkan **Izinkan screenshot** atau **Allow screenshots**. Tunggu status **Aktif** atau **On**. Tutup panel dan ulangi langkah yang memicu bug.
 2. Ambil screenshot dengan kontrol Android. Selama izin aktif, perekaman layar juga dapat menangkap saldo dan riwayat. Periksa gambar sebelum membagikannya. Hindari PIN dan informasi pribadi.
 3. Matikan sakelar di Profil. Coba lagi untuk memeriksa bahwa screenshot diblokir. Ulangi setelah mengunci Noto dan setelah berganti aplikasi. Izin tidak disimpan. Kebijakan perangkat kantor bisa tetap melarang screenshot.
+
+## Mencoba Phase 15
+
+**Di Expo Go** buka Explore Demo dengan PIN, matikan izin screenshot lalu ketuk **+ → ikon pindai di sebelah Pengeluaran → Coba struk contoh**. Contoh memakai teks sintetis. Ubah merchant atau tanggal dan periksa rekening. Hanya tombol **Konfirmasi pengeluaran** yang mencatat transaksi. Coba lagi dengan data yang sama untuk melihat peringatan duplikat. Jika ada transaksi sah yang identik, periksa Aktivitas sebelum memakai jalur manual.
+
+**Di build development Android** gunakan perangkat uji atau emulator. Aktifkan SDK dan JDK Android Studio di PowerShell sesuai instalasi. Jalankan dari `mobile`. Tutup Metro versi lama bila ingin memulai Metro baru.
+
+```powershell
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:Path = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:Path"
+adb devices
+npm.cmd run android
+```
+
+- Buka profil dengan PIN → **+ → Pindai struk**. Gunakan foto uji atau pilih satu gambar lokal. Kamera hanya meminta izin saat dipilih. Galeri memakai pemilih dokumen sistem tanpa izin seluruh koleksi. Masukkan PIN saat kembali. Jika akses ditolak atau gambar tidak terbaca, pilih **Isi manual**.
+- Untuk gambar uji gunakan nama toko pada baris pertama, tanggal ISO seperti `2027-01-18` dan baris `Total Rp 28.000`. Periksa hasil OCR. Untuk tanggal atau total yang meragukan, isikan bagian yang kosong. USD memakai satuan dolar dan maksimal dua desimal pada layar struk.
+- Tahan ikon Noto Demo untuk memilih **Pengeluaran** atau **Pemasukan**. Tahan area kosong layar utama → Widget → Noto untuk memasang widget. Bahasa pintasan mengikuti perangkat. Keduanya membuka formulir kosong tanpa saldo. Setelah keluar dari profil, keduanya kembali ke layar awal.
+- Modul lokal `modules/noto-tools` memakai CameraX dan model Latin ML Kit yang dibundel hanya pada varian debug. Perubahan Kotlin atau XML memerlukan build ulang. Data Expo Go dan build native terpisah. Hanya gunakan data sintetis.
+
+## Mencoba Phase 14
+
+1. Buka Explore Demo dengan PIN. Ketuk **N → Profil dan kategori**. Coba ubah nama kategori dan ikon. Buka **Diarsipkan** untuk menampilkan kembali kategori. Riwayat tetap memakai kode yang sama.
+2. Nonaktifkan izin screenshot. Ketuk **N → Backup, impor dan ekspor → Buat backup terenkripsi**. Konfirmasi PIN, catat kunci pemulihan 64 karakter di tempat terpisah lalu simpan file `.noto`. Kunci hilang dari tampilan saat keluar. Setiap backup punya kunci sendiri.
+3. Untuk simulasi kehilangan perangkat atau PIN, gunakan profil uji lain dengan PIN miliknya. Cadangkan profil tujuan dulu. Pilih **Pulihkan backup**, pilih file, buka lagi dengan PIN jika Android mengunci aplikasi, lalu masukkan kunci pemulihan. Periksa tanggal, jumlah transaksi, kas per mata uang dan jumlah lampiran. Konfirmasi penggantian dengan PIN tujuan. Jadwal kembali ke mode konfirmasi dan notifikasi perlu diaktifkan ulang. Tanpa file beserta kuncinya, isi backup tidak dapat dipulihkan. PIN lama tidak dipindahkan.
+4. Coba **Impor CSV atau Excel** dengan contoh berikut pada Explore Demo. Cocokkan kolom, periksa pratinjau dan masukkan PIN. Impor kedua seharusnya melewati kedua baris.
+
+```csv
+date,kind,currency,amount,account,category,merchant
+2027-01-18,expense,IDR,71000,Bank A,food,Juice
+2027-01-18,income,USD,1.25,USD,salary,Demo
+```
+
+Format yang didukung adalah CSV UTF-8 dan XLSX sederhana dengan `sheet1.xml`, maksimal 500 baris data, 26 kolom dan 2 MB. Gunakan tanggal ISO, kode kategori asli, nama atau ID rekening aktif dan nilai positif tanpa pemisah ribuan. Kolom merchant opsional. Koreksi semua kesalahan sebelum mengimpor.
+
+Ekspor Excel/PDF berisi total dan rincian pembentuk metrik bulan berjalan dalam mata uang pilihan. Penerima dapat membaca isi file. Gunakan gambar JPEG atau PNG sintetis hingga 512.000 byte untuk lampiran. Entri emas tidak menerima lampiran.
+
+Untuk pengujian SQLCipher gunakan build development baru dari `mobile/` dengan JDK, SDK Android dan perangkat uji. Jalankan `npx.cmd expo run:android` pada checkout khusus build. Periksa versi di menu file. Jangan pindahkan database Expo Go secara langsung. Gunakan backup uji untuk mencoba pemulihan.
+
+## Mencoba Pengingat di Phase 13
+
+Gunakan `npm.cmd ci` dari `mobile/` setelah mengambil perubahan ini di komputer lain. Mulai ulang Metro dengan `npm.cmd start -- --go --clear`. Jika runtime Expo Go tidak menyediakan notifikasi lokal, periksa jadwal di aplikasi. Pengujian notifikasi sistem perlu perangkat Android dengan modul native yang sesuai.
+
+1. Buka PIN, ketuk **N → Pengingat → Jadwal baru**. Di Explore Demo, pilih tanggal 2027-01-31 untuk mencoba jadwal yang sudah jatuh tempo. Gunakan profil Guided Setup untuk tanggal berjalan.
+2. Isi nama, jenis, mata uang, nominal, rekening dan frekuensi. USD dimasukkan dalam sen. Mode **Konfirmasi** menunggu **Catat sekarang**. **Otomatis** meminta konfirmasi saat menyimpan dan dapat langsung mencatat tanggal yang terlewat. Transaksi berulang terbatas pada pemasukan atau pengeluaran biasa. Pembayaran kartu tetap melalui detail utang.
+3. Gunakan **Periksa sekarang** setelah offline. Bila transaksi serupa muncul, periksa detail lalu pilih **Pakai transaksi yang ada** atau **Lewati tanggal ini** bila sudah diselesaikan. Untuk menunda satu jam pilih **Tunda 1 jam**. Pembatalan jadwal mempertahankan riwayat.
+4. Di **Notifikasi**, pilih jenis pengingat, lalu izinkan notifikasi perangkat bila diminta. Semua pilihan mati saat awal. Ketuk notifikasi untuk membuka PIN dan melihat ringkasan. Jika izin diblokir, pengingat di aplikasi dan pencatatan berulang tetap bekerja.
+5. Pengingat memakai WIB pukul 09.00. Rekap memakai pukul 20.00 setiap hari, hari Minggu atau hari terakhir bulan. Waktu yang sama digabung. Kondisi anggaran dan target saham diperiksa dari jurnal dan harga terakhir yang sudah diterapkan. Tanggal Explore Demo tetap, sehingga jadwal OS untuk tagihan memakai selisih hari dari tanggal buku. Rekap perangkat memakai kalender WIB berjalan.
+
+Antrean dibuat hingga 31 hari ke depan dan disesuaikan setelah buka PIN atau pembaruan data. Android bisa menunda notifikasi. Status terjadwal hanya berarti permintaan diterima perangkat. Jika berpindah perangkat, periksa izin lagi. Data demo dan jadwal tidak disinkronkan antarperangkat.
 
 ## Mencoba Analisis di Phase 12
 
@@ -152,3 +223,7 @@ Lingkungan yang diuji memakai Node.js 26.15.0 dan npm 11.21.3. Lockfile mobile m
 Demo memakai data sintetis saja. Simpan panduan di `docs/` dan gambar referensi di luar bundle. Untuk fase berikutnya, baca `AGENTS.md`, `PROGRESS.md` dan dokumen fase yang disetujui.
 
 Rujukan teknis tersedia di [Expo Router](https://docs.expo.dev/router/installation/), [Jest untuk Expo](https://docs.expo.dev/develop/unit-testing/) dan [lingkungan Android](https://docs.expo.dev/get-started/set-up-your-environment/).
+
+## Phase 16.4 · Harga online opsional
+
+Lihat [panduan harga](docs/MARKET.md). Versi pengembangan dengan internet menyediakan sakelar di Harga pasar untuk profil uji selain Explore Demo. Skrip internal standar tetap menghasilkan versi offline. Opsi PowerShell `-OnlinePrices` pada skrip build dan verifikasi mengizinkan INTERNET untuk varian `Noto-Internal-Prices.apk`. Varian memakai ID aplikasi internal yang sama. Pemasangan satu varian dapat menggantikan varian lainnya. Tidak ada build atau instalasi otomatis saat mengubah sakelar.

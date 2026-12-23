@@ -24,18 +24,25 @@ export function Sheet({
   onBack,
   inline = false,
   full = false,
+  tabs,
+  headerAction,
+  scrollMemory,
 }: {
   title: string;
   children: ReactNode;
   onBack?: () => void;
   inline?: boolean;
   full?: boolean;
+  tabs?: ReactNode;
+  headerAction?: ReactNode;
+  scrollMemory?: { key: string; offsets: React.RefObject<Map<string, number>> };
 }) {
   const { t, show, reducedMotion } = useDemo();
   const insets = useSafeAreaInsets();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  // Android dialogs inherit FLAG_SECURE only at creation. The profile switch
-  // must stay in the Activity window so it follows both capture settings live.
+  const restored = useRef<string | null>(null);
+  // Keep profile capture settings live and avoid recreating a fading Android
+  // dialog on every portfolio detail/form change.
   const inActivity = inline && Platform.OS === "android";
   useEffect(() => {
     if (!inActivity) return;
@@ -85,16 +92,38 @@ export function Sheet({
           <Text accessibilityRole="header" style={[ui.title, ui.grow, styles.title]}>
             {title}
           </Text>
+          {headerAction}
           <Button accessibilityLabel={t.close} onPress={close}>
             <Icon name="close" />
           </Button>
         </View>
+        {tabs && <View style={styles.tabs}>{tabs}</View>}
         <ScrollView
           ref={scroll}
-          key={title}
+          key={scrollMemory?.key ?? title}
+          onContentSizeChange={
+            scrollMemory
+              ? () => {
+                  if (restored.current === scrollMemory.key) return;
+                  restored.current = scrollMemory.key;
+                  const y = scrollMemory.offsets.current.get(scrollMemory.key) ?? 0;
+                  if (y > 0) scroll.current?.scrollTo({ y, animated: false });
+                }
+              : undefined
+          }
+          onScroll={
+            scrollMemory
+              ? ({ nativeEvent }) => {
+                  if (restored.current === scrollMemory.key)
+                    scrollMemory.offsets.current.set(scrollMemory.key, nativeEvent.contentOffset.y);
+                }
+              : undefined
+          }
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           onLayout={() => {
+            // Let Android keep the focused input visible in full inline forms.
+            if (inActivity && full) return;
             if (Keyboard.isVisible()) scroll.current?.scrollToEnd({ animated: false });
           }}
           contentContainerStyle={styles.body}
@@ -151,6 +180,7 @@ const styles = StyleSheet.create({
   },
   header: { ...ui.row, paddingLeft: space.page, paddingRight: space.sm, marginVertical: space.xs },
   title: { fontSize: 21 },
+  tabs: { paddingHorizontal: space.page, paddingBottom: space.sm, gap: space.sm },
   scroll: { flexGrow: 0, flexShrink: 1 },
   body: { padding: space.page, paddingTop: space.xs, gap: space.md },
 });

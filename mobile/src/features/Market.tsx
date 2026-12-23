@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Text, View, StyleSheet } from "react-native";
+import { Text, View, StyleSheet, Switch } from "react-native";
 import { buybackValue, goldProductKey, summarize } from "../../../shared/finance";
 import type { Feed, MarketState, Price } from "../data/market";
 import { decimal } from "../data/decimal";
@@ -15,7 +15,7 @@ import { Action, Choice, Field, Line, type Totals } from "./WalletParts";
 type Current = {
   symbol: string;
   value?: number;
-  source?: "trade" | "quote" | "demo";
+  source?: "trade" | "quote" | "demo" | "yahoo" | "galeri24";
   date?: string;
   bar?: string;
 };
@@ -37,7 +37,7 @@ function observations(totals: Totals, feed: Feed): Current[] {
         bar: buy.id,
         value: quote ? buybackValue(quote) : undefined,
         date: quote?.date,
-        source: quote ? (quote.demoAt ? "demo" : "quote") : undefined,
+        source: quote ? (quote.provider ?? (quote.demoAt ? "demo" : "quote")) : undefined,
       });
     }
     return [...rows.values()];
@@ -56,6 +56,10 @@ export function Market({ initial, totals }: { initial: Feed; totals: Totals }) {
   const access = useAccess();
   const { t, show, language } = useDemo();
   const [feed, select] = useState(initial);
+  const [online, setOnline] = useState(() => access.onlinePrices());
+  const supported = feed === "IDX" || feed === "gold";
+  const remote = supported && online;
+  const provider = feed === "IDX" ? "Yahoo Finance" : "Galeri 24";
   const [cache, setCache] = useState<MarketState | null>(() => {
     try {
       return access.marketState();
@@ -97,7 +101,7 @@ export function Market({ initial, totals }: { initial: Feed; totals: Totals }) {
       active = false;
       clearInterval(timer);
     };
-  }, [api]);
+  }, [api, online]);
   const current = observations(totals, feed);
   const state = cache?.[feed];
   const labels = { IDX: "IDX", US: "US", gold: t.priceGold, fx: "USD/IDR" };
@@ -136,7 +140,10 @@ export function Market({ initial, totals }: { initial: Feed; totals: Totals }) {
     return (
       <View style={styles.stack}>
         <Text style={ui.body}>
-          {t.priceAsOf} · {time(p.sourceAt)}
+          {remote ? t.priceDate : t.priceAsOf} ·{" "}
+          {p.provider === "galeri24"
+            ? displayDate(new Date(p.sourceAt + 7 * 3600000).toISOString().slice(0, 10), language)
+            : time(p.sourceAt)}
         </Text>
         <Text style={ui.body}>
           {t.priceSaved} · {time(p.fetchedAt)}
@@ -203,7 +210,7 @@ export function Market({ initial, totals }: { initial: Feed; totals: Totals }) {
           </Card>
         ) : (
           <>
-            <Field label={t.dateHint} value={date} set={setDate} maxLength={10} />
+            <Field temporal="date" label={t.dateHint} value={date} set={setDate} maxLength={10} />
             <Field decimal label={t.fxRate} value={rate} set={setRate} maxLength={15} />
           </>
         )}
@@ -224,10 +231,37 @@ export function Market({ initial, totals }: { initial: Feed; totals: Totals }) {
           setSaved(false);
         }}
       />
+      {supported &&
+        (online === null ? (
+          <Text style={ui.body}>{t.onlineUnavailable}</Text>
+        ) : (
+          <Card compact>
+            <View style={ui.row}>
+              <Text style={[ui.label, ui.grow]}>{t.onlinePrices}</Text>
+              <Switch
+                accessibilityLabel={t.onlinePrices}
+                value={online}
+                onValueChange={(value) => {
+                  try {
+                    access.setOnlinePrices(value);
+                    setCache(api.read());
+                    setBusy(true);
+                    setOnline(value);
+                    fail(false);
+                    setSaved(false);
+                  } catch {
+                    fail(true);
+                  }
+                }}
+              />
+            </View>
+            <Text style={ui.body}>{t.onlineHint}</Text>
+          </Card>
+        ))}
       <View style={styles.hero}>
         <Text style={[ui.label, styles.light]}>
           {labels[feed]}
-          {feed === "fx" ? "" : " · " + currency} · {t.priceCache}
+          {feed === "fx" ? "" : " · " + currency} · {remote ? provider : t.priceCache}
         </Text>
         <Text style={[ui.heading, styles.light]}>
           {busy
@@ -244,7 +278,9 @@ export function Market({ initial, totals }: { initial: Feed; totals: Totals }) {
           </Text>
         )}
       </View>
-      <Text style={ui.body}>{t.priceDemoHint}</Text>
+      <Text style={ui.body}>
+        {remote ? (feed === "IDX" ? t.onlineStocks : t.onlineGold) : t.priceDemoHint}
+      </Text>
       <Button
         disabled={busy || !!remaining || (!!state && state.calls >= state.limit)}
         onPress={refresh}
@@ -268,13 +304,17 @@ export function Market({ initial, totals }: { initial: Feed; totals: Totals }) {
       {current.map((row) => {
         const p = state?.prices.find((x) => x.symbol === row.symbol);
         const label =
-          row.source === "demo"
-            ? t.marketSample
-            : row.source === "quote"
-              ? t.priceManualLabel
-              : row.source === "trade"
-                ? t.tradeMark
-                : t.priceMissing;
+          row.source === "yahoo"
+            ? "Yahoo Finance"
+            : row.source === "galeri24"
+              ? "Galeri 24"
+              : row.source === "demo"
+                ? t.marketSample
+                : row.source === "quote"
+                  ? t.priceManualLabel
+                  : row.source === "trade"
+                    ? t.tradeMark
+                    : t.priceMissing;
         const old = row.date && Date.parse(totals.day) - Date.parse(row.date) >= 172800000;
         return (
           <Card key={row.symbol} compact>
@@ -285,8 +325,8 @@ export function Market({ initial, totals }: { initial: Feed; totals: Totals }) {
             />
             {old && <Text style={styles.warn}>{t.stale}</Text>}
             {row.source === "quote" && <Text style={ui.body}>{t.priceKept}</Text>}
-            {!p && <Text style={ui.body}>{t.priceNoFeed}</Text>}
-            {p && eligiblePrice(totals.activity.book, totals.day, p) && (
+            {!p && <Text style={ui.body}>{remote ? t.noOnline : t.priceNoFeed}</Text>}
+            {p && !p.provider && eligiblePrice(totals.activity.book, totals.day, p) && (
               <Action
                 title={t.priceReview + " · " + amount(p.value)}
                 run={() => {

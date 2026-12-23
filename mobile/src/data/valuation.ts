@@ -27,21 +27,35 @@ export function eligiblePrice(book: Book, day: string, p: Price) {
   }
   if (p.feed === "gold") {
     const mark = report.gold.marks.get(p.symbol)?.at(-1);
+    const item = report.gold.held.find((i) => goldProductKey(i.buy) === p.symbol);
+    if (!item) return false;
+    const auto = report.gold.manual.get(item.buy.brand)?.price === 0;
     return (
-      report.gold.held.some((i) => goldProductKey(i.buy) === p.symbol && i.buy.date <= sourceDay) &&
-      (!mark || (!!mark.demoAt && mark.demoAt < p.sourceAt))
+      (item.buy.date <= sourceDay || item.buy.count !== undefined) &&
+      (!mark ||
+        (auto && !mark.demoAt && mark.date <= sourceDay) ||
+        (!!mark.demoAt &&
+          (!mark.provider || p.provider === mark.provider) &&
+          mark.demoAt < p.sourceAt))
     );
   }
   const item = report.stocks.instruments.find(
     (i) => i.ticker === p.symbol && i.exchange === p.feed,
   );
   if (!item) return false;
+  // An existing IDX holding can be recorded after the last market close.
+  // Keep the quote on its actual source day, without backdating the holding.
+  const tracked = item.history.some((e) => (e.action === "holding" ? !!e.mode : "broker" in e));
+  if (p.provider && tracked && ![...item.parcels.values()].some((p) => p.units > 0)) return false;
+  if (p.provider && !tracked && !item.history.some((e) => e.date <= sourceDay)) return false;
   const last = item.prices.at(-1);
   if (item.history.some((e) => e.action === "split" && e.date >= sourceDay)) return false;
   return (
     !last ||
     (last.date <= sourceDay &&
       last.source !== "quote" &&
+      (last.source !== "yahoo" ||
+        (p.provider === "yahoo" && last.sourceAt !== undefined && p.sourceAt > last.sourceAt)) &&
       !(last.source === "demo" && last.date === sourceDay && last.price === p.value))
   );
 }
@@ -53,6 +67,7 @@ export function acceptedPrice(book: Book, day: string, p: Price, id: string): En
     date: bookingDay(new Date(p.sourceAt).toISOString()),
     amount: 0,
     demoAt: p.sourceAt,
+    ...(p.provider ? { provider: p.provider } : {}),
     fetchedAt: p.fetchedAt,
   };
   if (p.feed === "fx") return { ...base, kind: "rate", currency: "USD", rate: p.value };

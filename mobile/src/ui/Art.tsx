@@ -3,6 +3,9 @@ import { color } from "./theme";
 
 const pie = "M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z";
 const paths = {
+  scan: "M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M3 12h18M8 8h8M8 16h5",
+  camera: "M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 0-8 0 4 4 0 0 0 8 0",
+  gallery: "M3 4h18v16H3ZM3 16l5-5 5 5 3-3 5 5M16 8h.1",
   gold: "M3 15l3-6 10-4 5 6-3 6-10 3zM3 15l5 1 13-5M8 16v4M6 9l6 3 4-7",
   bank: "M2 9 12 3l10 6H2ZM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20",
   cashAccount: "M2 5h20v14H2zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M5 12h.1M19 12h.1",
