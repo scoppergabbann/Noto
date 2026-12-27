@@ -1,3 +1,4 @@
+import { useRestoredState } from "../ui/resume";
 import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { idxEntry, lot, type Mode } from "../data/idx";
@@ -39,13 +40,13 @@ export function IdxForm({
   const access = useAccess();
   const [id] = useState(() => access.newId());
   const busy = useRef(false);
-  const [firstBuy, setFirstBuy] = useState(false);
+  const [firstBuy, setFirstBuy] = useRestoredState("IdxForm.firstBuy", false);
   const mode = firstBuy ? "buy" : form.mode,
     edit = mode === "edit",
     opening = edit || mode === "add",
     div = mode === "dividend",
     sell = mode === "sell";
-  const [ticker, setTicker] = useState(form.ticker);
+  const [ticker, setTicker] = useRestoredState("IdxForm.ticker", form.ticker);
   const { book } = totals.activity;
   const stocks = totals.wallet.stocks;
   const item = group(stocks, ticker);
@@ -66,10 +67,11 @@ export function IdxForm({
     if (![...brokers.values()].some((n) => n.toLowerCase() === name.toLowerCase()))
       brokers.set(key, name);
   }
-  const [selected, select] = useState(
+  const [selected, select] = useRestoredState(
+    "IdxForm.selected",
     form.broker ?? (mode === "add" ? "" : (item.positions[0]?.account ?? "")),
   );
-  const [custom, setCustom] = useState("");
+  const [custom, setCustom] = useRestoredState("IdxForm.custom", "");
   const name = custom.trim().replace(/\s+/g, " ");
   const broker =
     selected === "new"
@@ -77,13 +79,20 @@ export function IdxForm({
         (name ? "idx:" + name : ""))
       : selected;
   const current = item.positions.find((p) => p.account === broker);
-  const [qty, setQty] = useState(edit && current ? String(current.units / lot) : "");
-  const [price, setPrice] = useState(edit && current ? avg(current).slice(2) : "");
-  const [account, setAccount] = useState("");
+  const [qty, setQty] = useRestoredState(
+    "IdxForm.qty",
+    edit && current ? String(current.units / lot) : "",
+  );
+  const [price, setPrice] = useRestoredState(
+    "IdxForm.price",
+    edit && current ? avg(current).slice(2) : "",
+  );
+  const [date, setDate] = useRestoredState("IdxForm.date", totals.day);
+  const [account, setAccount] = useRestoredState("IdxForm.account", "");
   const [remove, confirm] = useState(false);
   const [error, fail] = useState("");
-  const [expanded, expand] = useState(false);
-  const [choosing, chooseAccount] = useState(false);
+  const [expanded, expand] = useRestoredState("IdxForm.expanded", false);
+  const [choosing, chooseAccount] = useRestoredState("IdxForm.choosing", false);
   const accountName = accounts.find((a) => a.id === account)?.name;
   const quote =
     item.price ??
@@ -104,7 +113,7 @@ export function IdxForm({
     if (!remove && !div && !/^\d+$/.test(qty)) throw new Error("Invalid lot");
     const event = idxEntry({
       id,
-      date: totals.day,
+      date: opening || remove ? totals.day : date,
       ticker,
       broker,
       lots: Number(qty),
@@ -129,7 +138,7 @@ export function IdxForm({
         ? "Sudah tercatat. Gunakan Beli atau Edit di detail saham."
         : sell && current && Number(qty) > current.units / lot
           ? "Lot melebihi kepemilikan di sekuritas ini."
-          : "Periksa kode, jumlah lot, nominal dan saldo rekening.";
+          : "Periksa tanggal, kode, jumlah lot, nominal dan saldo rekening.";
   }
   function save() {
     if (!result || busy.current) return;
@@ -157,7 +166,7 @@ export function IdxForm({
                 .map((p) => lots(p.units) + " di " + brokerName(totals, p.account))
                 .join(", ") + " tetap tercatat."}
         </Text>
-        <Card compact>
+        <Card>
           <Line label="Jumlah dihapus" value={lots(current.units)} />
           <Line label="Modal" value={rp(current.cost)} />
           <Line
@@ -300,6 +309,10 @@ export function IdxForm({
       </View>
       {!opening && (
         <View style={{ gap: 6 }}>
+          <Field temporal="date" label="Tanggal transaksi" value={date} set={setDate} />
+          <Text style={ui.body}>
+            Pilih tanggal mulai dari transaksi terakhir di posisi ini sampai hari ini.
+          </Text>
           <Text style={ui.label}>Rekening {mode === "buy" ? "sumber" : "tujuan"} (opsional)</Text>
           <Button style={s.picker} onPress={() => chooseAccount(!choosing)}>
             <Text style={[ui.body, ui.grow]}>{accountName ?? "Tanpa rekening"}</Text>
@@ -325,14 +338,15 @@ export function IdxForm({
             (result ? " " + rp(result.event.amount) : "")}
       </Text>
       {result && (
-        <Card compact>
+        <Card>
+          <Text style={ui.heading}>Rincian transaksi</Text>
           {opening && result.next ? (
             <>
               <Line label="Total modal" value={rp(result.next.cost)} />
               <Line label="Harga sekarang" value={quote ? rp(quote) : "—"} />
               <Line label="Nilai pasar" value={quote ? rp(Number(qty) * 100 * quote) : "—"} />
               <Line
-                label="Floating P/L"
+                label="Laba/rugi berjalan"
                 value={quote ? sign(Number(qty) * 100 * quote - result.next.cost) : "—"}
               />
             </>
@@ -354,7 +368,7 @@ export function IdxForm({
               {sell && result.next && (
                 <>
                   <Line
-                    label="Realized P/L"
+                    label="Laba/rugi terealisasi"
                     value={sign(result.after.realized - stocks.realized)}
                   />
                   <Line

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   BackHandler,
   KeyboardAvoidingView,
@@ -17,7 +17,7 @@ import { Icon } from "../ui/Art";
 import { formatMoney } from "../ui/copy";
 import { Keypad } from "../ui/Keypad";
 import { useDemo } from "../ui/session";
-import { color, font, space, ui } from "../ui/theme";
+import { color, font, space, ui, shadow } from "../ui/theme";
 import { Horizon } from "./Horizon";
 import { PinPad } from "./Pin";
 
@@ -31,15 +31,23 @@ type Props = {
 export function Welcome({ device, ready, switching, existing, fail }: Props) {
   const { language, setLanguage, t } = useDemo();
   const { width, height, fontScale } = useWindowDimensions();
-  const [choice, setChoice] = useState<Profile>();
-  const [google, setGoogle] = useState(false);
+  const setup = device.googleSetup;
+  const status = useSyncExternalStore(setup.subscribe, setup.snapshot);
+  const [local, setChoice] = useState<Profile>();
+  const google = status === "ready";
+  const choice = google ? "fresh" : local;
   const [opening, setOpening] = useState<Opening>();
   const [name, setName] = useState("");
   const [digits, setDigits] = useState("");
   const [proof, setProof] = useState<ReturnType<LocalAccess["challenge"]>>();
   const [mismatch, setMismatch] = useState(false);
   const guided = choice === "guided" && !opening;
+  const [showSaved, setShowSaved] = useState(switching);
   function back() {
+    if (status === "busy" || google) {
+      setup.cancel();
+      return true;
+    }
     if (!choice) return false;
     setProof(undefined);
     setMismatch(false);
@@ -55,7 +63,14 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
   });
   function choose(profile: Profile, login = false) {
     try {
-      setGoogle(login);
+      if (status === "busy") return;
+      setProof(undefined);
+      setMismatch(false);
+      if (login && device.provider && !existing.includes("fresh")) {
+        void setup.start(device.provider);
+        return;
+      }
+      setup.cancel();
       if (device.select(profile)) ready(profile, false, login);
       else setChoice(profile);
     } catch {
@@ -75,6 +90,7 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
         setProof(undefined);
         return;
       }
+      if (google && !setup.valid()) return setup.cancel();
       device.enroll(choice, proof, pin, opening);
       ready(choice, true, google);
     } catch {
@@ -102,7 +118,7 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
               >
                 Noto<Text style={styles.gold}>.</Text>
               </Text>
-              <Text style={styles.tagline}>Noto urip, noto finansial.</Text>
+              <Text style={styles.tagline}>Noto urip, noto financial.</Text>
             </View>
             <View importantForAccessibility="no-hide-descendants" style={{ height: banner }}>
               <Horizon />
@@ -115,18 +131,24 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
               </Text>
               {device.provider && (
                 <Button
+                  disabled={status === "busy"}
                   onPress={() => choose("fresh", true)}
                   style={[styles.option, styles.primary]}
                 >
-                  <Text style={[ui.heading, styles.inverse, styles.center]}>{t.googleLogin}</Text>
+                  <Text style={[ui.heading, styles.inverse, styles.center]}>
+                    {status === "busy" ? t.googleWait : t.googleLogin}
+                  </Text>
                 </Button>
               )}
               {(device.provider
-                ? (["fresh", "guided", "demo"] as const)
+                ? (["demo", "fresh", "guided"] as const).filter(
+                    (p) => p === "demo" || (showSaved && existing.includes(p)),
+                  )
                 : (["demo", "fresh", "guided"] as const)
               ).map((p) => (
                 <Button
                   key={p}
+                  disabled={status === "busy"}
                   accessibilityHint={existing.includes(p) ? t.enterPin : t.newPin}
                   onPress={() => choose(p)}
                   style={[styles.option, !device.provider && p === "demo" && styles.primary]}
@@ -151,14 +173,17 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
                       !device.provider && p === "demo" && styles.inverse,
                     ]}
                   >
-                    {device.provider && p === "fresh" && !existing.includes(p)
-                      ? t.googleGuest
-                      : t[p]}
+                    {device.provider && p === "fresh" ? t.localDevice : t[p]}
                   </Text>
                 </Button>
               ))}
+              {device.provider && !showSaved && existing.some((p) => p !== "demo") && (
+                <Button onPress={() => setShowSaved(true)}>
+                  <Text style={[ui.link, styles.center]}>{t.savedProfiles}</Text>
+                </Button>
+              )}
               <Text style={[ui.body, styles.center]}>
-                {device.provider ? t.googlePlan : t.localOnly}
+                {status === "failed" ? t.googleError : device.provider ? t.googlePlan : t.localOnly}
               </Text>
             </View>
           </SafeAreaView>
@@ -174,7 +199,7 @@ export function Welcome({ device, ready, switching, existing, fail }: Props) {
             <Button accessibilityLabel={t.back} onPress={back}>
               <Icon name="back" />
             </Button>
-            <Text style={[ui.label, ui.grow]}>{t[choice]}</Text>
+            <Text style={[ui.label, ui.grow]}>{google ? t.googleLogin : t[choice]}</Text>
           </View>
           {guided ? (
             <>
@@ -256,17 +281,16 @@ const styles = StyleSheet.create({
   },
   option: {
     ...ui.row,
-    borderWidth: 1,
-    borderColor: "#CCB7A8",
-    borderRadius: 26,
+    ...shadow,
+    backgroundColor: color.paper,
+    borderRadius: 18,
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
   primary: {
     backgroundColor: color.coffee,
-    borderColor: color.coffee,
-    padding: 12,
-    borderRadius: 26,
+    padding: 14,
+    borderRadius: 18,
   },
   center: { textAlign: "center" },
   shrink: { flexShrink: 1 },

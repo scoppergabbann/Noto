@@ -30,7 +30,8 @@ export function googleProvider(
   if (
     endpoint.hostname !== "rpzsvxbyorbplyqlaudx.supabase.co" ||
     endpoint.protocol !== "https:" ||
-    endpoint.port || endpoint.origin !== config.url ||
+    endpoint.port ||
+    endpoint.origin !== config.url ||
     !config.publishableKey.startsWith("sb_publishable_")
   )
     throw Error("Invalid staging config");
@@ -60,27 +61,65 @@ export function googleProvider(
     }
   }
   return {
+    async vault(token, request, signal) {
+      if (signal.aborted) throw Error("Stopped");
+      const c = new AbortController(),
+        abort = () => c.abort();
+      signal.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(abort, 60000);
+      try {
+        const path =
+          request.action + ("name" in request ? "/" + encodeURIComponent(request.name) : "");
+        const result = await fetch(config.url + "/functions/v1/noto-vault/v1/" + path, {
+          method: "POST",
+          credentials: "omit",
+          signal: c.signal,
+          headers: {
+            "Content-Type": "application/octet-stream",
+            apikey: config.publishableKey,
+            Authorization: "Bearer " + token,
+          },
+          body: request.action === "write" ? request.data.slice().buffer : undefined,
+        });
+        if (!result.ok) throw Error(result.status === 401 ? "Unauthorized" : "Storage unavailable");
+        if (request.action === "list") return result.json();
+        if (request.action === "read") return new Uint8Array(await result.arrayBuffer());
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+      }
+    },
     async exchange(token, packet, signal) {
       const controller = new AbortController();
       const abort = () => controller.abort();
       if (signal.aborted) throw Error("Stopped");
-      signal.addEventListener("abort",abort,{once:true});
-      const timer=setTimeout(abort,20000);
+      signal.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(abort, 20000);
       try {
-        const result=await fetch(config.url+"/functions/v1/noto-api/v1/sync",{
-          method:"POST", credentials:"omit", signal:controller.signal,
-          headers:{"Content-Type":"application/json",apikey:config.publishableKey,Authorization:"Bearer "+token},
-          body:JSON.stringify(packet)
+        const result = await fetch(config.url + "/functions/v1/noto-api/v1/sync", {
+          method: "POST",
+          credentials: "omit",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json",
+            apikey: config.publishableKey,
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify(packet),
         });
-        if(result.status===401)return {status:"unauthorized"};
-        if(result.status===400 || result.status===413)return {status:"invalid"};
-        if(!result.ok && ![403,409].includes(result.status))throw Error("Sync unavailable");
-        const data=await result.json();
-        if(!["ok","conflict","revoked","unauthorized"].includes(data?.status) || (!result.ok && data.status==="ok"))throw Error("Bad response");
+        if (result.status === 401) return { status: "unauthorized" };
+        if (result.status === 400 || result.status === 413) return { status: "invalid" };
+        if (!result.ok && ![403, 409].includes(result.status)) throw Error("Sync unavailable");
+        const data = await result.json();
+        if (
+          !["ok", "conflict", "revoked", "unauthorized"].includes(data?.status) ||
+          (!result.ok && data.status === "ok")
+        )
+          throw Error("Bad response");
         return data;
-      }finally{
+      } finally {
         clearTimeout(timer);
-        signal.removeEventListener("abort",abort);
+        signal.removeEventListener("abort", abort);
       }
     },
     async login() {

@@ -17,6 +17,16 @@ export function previewGold(book: Book, e: GoldEntry, today: string, cache: Pric
     e.kind === "gold" && e.currency === "IDR" && calendarDay(e.date) <= today,
     "Invalid recording date",
   );
+  if (e.action === "sell") {
+    // Preserve the cost allocation of every recorded partial sale.
+    check(
+      !book.events.some(
+        (x) =>
+          x.kind === "gold" && "reference" in x && x.reference === e.reference && x.date > e.date,
+      ),
+      "Later inventory entry",
+    );
+  }
   if ("account" in e) {
     check(
       book.accounts.some(

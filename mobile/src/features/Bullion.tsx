@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRestoredState } from "../ui/resume";
+import { useRef, useState } from "react";
 import { Image, Switch, Text, View } from "react-native";
 import { base64 } from "@scure/base";
 import { goldProductKey, goldRatio } from "../../../shared/finance";
@@ -10,7 +11,7 @@ import { Bars } from "../ui/PortfolioArt";
 import { Button, Card } from "../ui/components";
 import { color, ui } from "../ui/theme";
 import { displayDate } from "../ui/copy";
-import { Hero, percent, number, rp, s, sign, tone } from "./IdxParts";
+import { Hero, PortfolioTabs, percent, number, rp, s, sign, tone } from "./IdxParts";
 import {
   Label,
   Trend,
@@ -67,7 +68,7 @@ function Documents({ id, totals }: { id: string; totals: Totals }) {
   }
   if (!doc) return <Text style={ui.body}>Dokumentasi tidak dapat dibaca.</Text>;
   return (
-    <Card compact>
+    <Card>
       <Text style={ui.heading}>Dokumentasi</Text>
       <Field
         label="Nomor sertifikat"
@@ -126,9 +127,12 @@ function gain(x: Piece) {
 export function Bullion({ initial, totals }: { initial: string; totals: Totals }) {
   const { show } = useDemo();
   const access = useAccess();
-  const [id, open] = useState(initial),
-    [op, setOp] = useState<Operation>(),
-    [brand, select] = useState<Brand>("Antam");
+  const offsets = useRef(new Map<string, number>());
+  const [tab, setTab] = useRestoredState("Bullion.tab", 0);
+  const [selling, setSelling] = useState(false);
+  const [id, open] = useRestoredState("Bullion.id", initial),
+    [op, setOp] = useRestoredState<Operation | undefined>("Bullion.op", undefined),
+    [brand, select] = useRestoredState<Brand>("Bullion.brand", "Antam");
   const g = totals.wallet.gold,
     x = g.held.find((p) => p.buy.id === id);
   const online = access.onlinePrices();
@@ -136,20 +140,23 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
   const status = feed?.status;
   function stored(piece: Piece) {
     const key = goldProductKey(piece.buy);
-    return !feed || feed.status !== "ok" || !feed.prices.some(
-      (p) => p.symbol === key && !p.stale && p.sourceAt === piece.quote?.demoAt,
+    return (
+      !feed ||
+      feed.status !== "ok" ||
+      !feed.prices.some((p) => p.symbol === key && !p.stale && p.sourceAt === piece.quote?.demoAt)
     );
   }
   function move(next: string) {
     if (access.files.selected()?.goldId) access.files.discard();
     open(next);
+    setSelling(false);
     setOp(undefined);
   }
   function prices(b: Brand) {
     select(b);
     setOp("price");
   }
-  if (op)
+  if (op && (x || op === "add" || op === "price"))
     return (
       <BullionForm
         totals={totals}
@@ -161,6 +168,7 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
         done={move}
       />
     );
+  const purchases = g.history.filter((e) => e.action === "opening" || e.action === "buy");
   const missing = g.missing > 0;
   const count = g.held.reduce((n, p) => n + p.count, 0);
   const quote = x ? perGram(x) : null;
@@ -168,18 +176,15 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
     <Sheet
       inline
       key={id}
+      scrollMemory={{ key: id || "tab-" + tab, offsets }}
       full
       title={x ? "Detail emas" : "Emas"}
       onBack={() => (x ? move("") : show(null))}
-      headerAction={
-        !x && (
-          <PortfolioAdd label="Tambah emas" onPress={() => setOp("add")} />
-        )
-      }
+      headerAction={!x && <PortfolioAdd label="Tambah emas" onPress={() => setOp("add")} />}
     >
       {x ? (
         <>
-          <Card compact>
+          <Card>
             <Label x={x} />
           </Card>
           <Hero
@@ -231,7 +236,11 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
             rows={[
               ["Total modal", amount(g.cost)],
               ["Laba terealisasi", amount(g.realized), g.realized ?? 0],
-              ["Floating P/L", g.unrealized === null ? "—" : sign(g.unrealized), g.unrealized ?? 0],
+              [
+                "Laba/rugi berjalan",
+                g.unrealized === null ? "—" : sign(g.unrealized),
+                g.unrealized ?? 0,
+              ],
               [
                 "Imbal hasil",
                 g.unrealized === null ? "—" : percent(g.unrealized, g.cost ?? 0),
@@ -245,52 +254,122 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
               melengkapinya.
             </Text>
           )}
-          <Trend gold={g} day={totals.day} stored={stored} prices={prices} />
-          <View style={s.between}>
-            <Text style={ui.heading}>Koleksi saya</Text>
-            <Text style={s.small}>{g.held.length} pembelian</Text>
-          </View>
-          {!count && (
-            <Text style={ui.body}>
-              Ketuk + untuk mencatat emas batangan yang sudah dimiliki atau pembelian baru.
-            </Text>
+          <PortfolioTabs
+            labels={["Koleksi", "Buyback", "Riwayat"]}
+            selected={tab}
+            select={(n) => {
+              setTab(n);
+              setSelling(false);
+            }}
+          />
+          {tab === 1 && (
+            <>
+              <Trend gold={g} day={totals.day} stored={stored} prices={prices} />
+              {!!g.held.length && (
+                <Card>
+                  <Text style={ui.heading}>Harga per gram</Text>
+                  {[...new Map(g.held.map((p) => [goldProductKey(p.buy), p])).values()].map((p) => (
+                    <Line
+                      key={p.buy.id}
+                      label={name(p.buy.brand) + " · " + grams(p.buy.weightMg)}
+                      hint={origin(p, totals.day, stored(p))}
+                      value={amount(perGram(p))}
+                      onPress={() => prices(p.buy.brand)}
+                    />
+                  ))}
+                </Card>
+              )}
+            </>
           )}
-          {g.held
-            .slice()
-            .reverse()
-            .map((p) => (
-              <Button key={p.buy.id} style={s.tile} onPress={() => move(p.buy.id)}>
-                <View style={s.between}>
-                  <Label x={p} />
-                  {p.gain !== null && (
-                    <Text style={[ui.label, tone(p.gain)]}>{percent(p.gain, p.cost ?? 0)}</Text>
-                  )}
-                </View>
-                <View style={s.between}>
-                  <View>
-                    <Text style={s.small}>Modal</Text>
-                    <Text style={ui.amount}>{amount(p.cost)}</Text>
-                  </View>
-                  <View>
-                    <Text style={s.small}>Nilai buyback</Text>
-                    <Text style={ui.amount}>{amount(p.value)}</Text>
-                  </View>
-                </View>
-                <Text style={s.small}>
-                  Beli{" "}
-                  {p.cost === null ? "—" : rp(goldRatio(p.cost, 1000, p.count * p.buy.weightMg))}/g
-                  · Buyback {amount(perGram(p))}/g
-                </Text>
-                <View style={[s.between, s.foot]}>
-                  <Text style={s.small}>{origin(p, totals.day, stored(p))}</Text>
-                  <Text style={[ui.label, tone(p.gain ?? 0)]}>
-                    {p.gain === null ? "—" : sign(p.gain)} ›
+          {tab === 0 && (
+            <>
+              <View style={s.between}>
+                <View style={ui.grow}>
+                  <Text style={ui.heading}>
+                    {selling ? "Pilih emas untuk dijual" : "Koleksi saya"}
                   </Text>
+                  <Text style={s.small}>{g.held.length} pembelian</Text>
                 </View>
-              </Button>
-            ))}
-          {!!g.sales.length && (
-            <Card compact>
+                {!!count && (
+                  <Button style={s.action} onPress={() => setSelling(!selling)}>
+                    <Text style={ui.link}>{selling ? "Batal" : "Jual"}</Text>
+                  </Button>
+                )}
+              </View>
+              {!count && (
+                <Text style={ui.body}>
+                  Ketuk + untuk mencatat emas batangan yang sudah dimiliki atau pembelian baru.
+                </Text>
+              )}
+              {g.held
+                .slice()
+                .reverse()
+                .map((p) => (
+                  <Button
+                    key={p.buy.id}
+                    style={s.tile}
+                    onPress={() => {
+                      move(p.buy.id);
+                      if (selling) setOp("sell");
+                    }}
+                  >
+                    <View style={s.between}>
+                      <Label x={p} />
+                      {p.gain !== null && (
+                        <Text style={[ui.label, tone(p.gain)]}>{percent(p.gain, p.cost ?? 0)}</Text>
+                      )}
+                    </View>
+                    <View style={s.between}>
+                      <View>
+                        <Text style={s.small}>Modal</Text>
+                        <Text style={ui.amount}>{amount(p.cost)}</Text>
+                      </View>
+                      <View>
+                        <Text style={s.small}>Nilai buyback</Text>
+                        <Text style={ui.amount}>{amount(p.value)}</Text>
+                      </View>
+                    </View>
+                    <Text style={s.small}>
+                      Beli{" "}
+                      {p.cost === null
+                        ? "—"
+                        : rp(goldRatio(p.cost, 1000, p.count * p.buy.weightMg))}
+                      /g · Buyback {amount(perGram(p))}/g
+                    </Text>
+                    <View style={[s.between, s.foot]}>
+                      <Text style={s.small}>{origin(p, totals.day, stored(p))}</Text>
+                      <Text style={[ui.label, tone(p.gain ?? 0)]}>
+                        {p.gain === null ? "—" : sign(p.gain)} ›
+                      </Text>
+                    </View>
+                  </Button>
+                ))}
+            </>
+          )}
+          {tab === 2 && (
+            <Card>
+              <Text style={ui.heading}>Riwayat kepemilikan awal dan pembelian</Text>
+              {!purchases.length && <Text style={ui.body}>Belum ada emas tercatat.</Text>}
+              {purchases
+                .slice()
+                .reverse()
+                .map((e) => (
+                  <Line
+                    key={e.id}
+                    icon="gold"
+                    label={name(e.brand) + " · " + grams(e.weightMg) + " × " + number(e.count ?? 1)}
+                    hint={
+                      (e.action === "opening" && !e.independent ? "Saldo awal" : "Pembelian") +
+                      " · " +
+                      displayDate(e.purchased ?? e.date, "id")
+                    }
+                    value={amount(e.action === "opening" ? (e.cost ?? null) : e.amount)}
+                  />
+                ))}
+            </Card>
+          )}
+          {tab === 2 && !!g.sales.length && (
+            <Card>
               <Text style={ui.heading}>Riwayat penjualan</Text>
               {g.sales
                 .slice()
@@ -298,7 +377,9 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
                 .map(({ event, product, count, gain }) => (
                   <Line
                     key={event.id}
-                    label={name(product.brand) + " · " + grams(product.weightMg) + " × " + number(count)}
+                    label={
+                      name(product.brand) + " · " + grams(product.weightMg) + " × " + number(count)
+                    }
                     hint={
                       displayDate(event.date, "id") +
                       " · Laba/rugi " +

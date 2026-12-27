@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([Parameter(Mandatory)][string]$Apk, [string]$Architectures='arm64-v8a,x86_64',[switch]$OnlinePrices)
+param([Parameter(Mandatory)][string]$Apk, [string]$Architectures='arm64-v8a,x86_64',[switch]$OnlinePrices,[switch]$StagingAuth)
 $ErrorActionPreference = 'Stop'
 $env:ANDROID_HOME = $env:ANDROID_HOME ?? "$env:LOCALAPPDATA\Android\Sdk"
 if (!(Test-Path "$env:JAVA_HOME\bin\java.exe")) { $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr' }
@@ -11,7 +11,7 @@ if ($LASTEXITCODE -or !($report -match "^package: name='com\.scoppergabbann\.not
 if (!($report -cmatch "^application-label:'Noto'$")) {throw 'Unexpected Noto launcher label'}
 if ($report -match 'application-debuggable') {throw 'Debuggable APK'}
 $permissions = & "$tools\aapt.exe" dump permissions $Apk
-if ([bool]($permissions -match "name='android\.permission\.INTERNET'") -ne [bool]$OnlinePrices) { throw 'Unexpected network permission' }
+if ([bool]($permissions -match "name='android\.permission\.INTERNET'") -ne ($OnlinePrices -or $StagingAuth)) { throw 'Unexpected network permission' }
 if ($LASTEXITCODE -or $permissions -match 'android.permission.(ACCESS_LOCAL_NETWORK|READ_MEDIA_|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|RECORD_AUDIO|SYSTEM_ALERT_WINDOW)') {throw 'Review permissions'}
 $permissions
 $manifest = & "$tools\aapt.exe" dump xmltree $Apk AndroidManifest.xml
@@ -19,6 +19,28 @@ if ($LASTEXITCODE -or !($manifest -match 'allowBackup.*0x0$') -or !($manifest -m
 $archive = [IO.Compression.ZipFile]::OpenRead($Apk)
 try {
   $names = $archive.Entries.FullName
+  if ($manifest -match 'usesCleartextTraffic.*0xffffffff$') { throw 'Cleartext traffic enabled' }
+  $configEntry = $archive.GetEntry('assets/app.config')
+  if (!$configEntry -or $configEntry.Length -gt 1048576) {throw 'Missing or oversized Expo configuration'}
+  $reader = [IO.StreamReader]::new($configEntry.Open())
+  try { $rawConfig = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  if ($rawConfig -match 'sb_secret_|-----BEGIN .*PRIVATE KEY|eyJ[A-Za-z0-9_-]+\.eyJ|"client_?secret"\s*:|"service_?role(_?key)?"\s*:') {
+    throw 'Unexpected private credential in Expo configuration'
+  }
+  $config = $rawConfig | ConvertFrom-Json
+  $auth = $config.extra.stagingAuth
+  if ($config.android.package -cne 'com.scoppergabbann.noto.internal' -or $config.android.allowBackup -ne $false -or
+      [bool]$auth -ne [bool]$StagingAuth -or ($config.extra.offlinePricesOnly -eq $false) -ne [bool]$OnlinePrices) {
+    throw 'Unexpected Android configuration or feature flags'
+  }
+  if ($StagingAuth) {
+    if (($auth.PSObject.Properties.Name | Sort-Object) -join ',' -cne 'publishableKey,url,webClientId' -or
+        $auth.url -cne 'https://rpzsvxbyorbplyqlaudx.supabase.co' -or
+        $auth.publishableKey -cnotmatch '^sb_publishable_[A-Za-z0-9_-]{25,80}$' -or
+        $auth.webClientId -cnotmatch '^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$') {
+      throw 'Unexpected staging identity'
+    }
+  }
   if ($names -match '(^|/)\.env($|\.)|\.(pem|jks|p12|keystore|key|map|sqlite|db|noto)$|google-services.json') {throw 'Unexpected file in APK'}
   foreach ($abi in $Architectures.Split(',')) {
     foreach ($lib in 'libexpo-sqlite.so','libhermesvm.so','libappmodules.so') {

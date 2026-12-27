@@ -4,6 +4,7 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import {
   summarize,
   bookingDay,
+  customKey,
   calendarDay,
   check,
   key,
@@ -25,8 +26,9 @@ import * as exchange from "./exchange";
 import * as vault from "./vault";
 import { migrate } from "./schema";
 import type { Database } from "./schema";
-import { CloudAccount, type Provider } from "./cloudAccount";
+import { CloudAccount, GoogleSetup, type Provider } from "./cloudAccount";
 import { BookSync } from "./sync";
+import { CloudVault } from "./cloudVault";
 
 export const profiles = ["demo", "fresh", "guided"] as const;
 export type Selection = {
@@ -74,17 +76,58 @@ function matches(proof: Proof, pin: string) {
   return diff === 0;
 }
 
-// Only the synthetic development adapter uses this class. No unlock flag is persisted.
+const pinWindowMs = 15 * 60_000;
+// No unlock flag or PIN session timestamp is persisted.
 export class LocalAccess {
+  readonly googleSetup = new GoogleSetup();
   provider?: Provider;
   private account?: CloudAccount;
   private synchronizer?: BookSync;
-  sync(){
-    const account=this.google();
-    if(!account || !this.provider?.exchange)return;
-    if(!this.synchronizer){
-      this.synchronizer=new BookSync(this.db,this.context().owner,()=>account.subject(),
-        (subject,packet,signal)=>account.exchange(subject,packet,signal),this.uuid,this.now,()=>this.today());
+  private archives?: CloudVault;
+  archive() {
+    const account = this.google();
+    if (!account || !this.provider?.vault || !this.sandbox) return;
+    const owner = this.context().owner;
+    if (!this.archives)
+      this.archives = new CloudVault(
+        this.db,
+        owner,
+        this.store,
+        account,
+        this.random,
+        this.now,
+        () => this.today(),
+        () => this.fileKey(owner),
+        (pin) => {
+          check(this.authorizePin(pin) === owner, "Wrong profile");
+        },
+        this.sandbox,
+        () => {
+          this.synchronizer?.stop();
+          this.pendingRestore = undefined;
+          this.market?.stop();
+          this.market = undefined;
+          this.receipts.clear();
+          this.discard();
+          void this.alerts?.sync(null, "id", false, null);
+        },
+      );
+    return this.archives;
+  }
+  sync() {
+    const account = this.google();
+    if (!account || !this.provider?.exchange) return;
+    if (!this.synchronizer) {
+      const instance: BookSync = new BookSync(
+        this.db,
+        this.context().owner,
+        () => (this.synchronizer === instance ? account.subject() : undefined),
+        (subject, packet, signal) => account.exchange(subject, packet, signal),
+        this.uuid,
+        this.now,
+        () => this.today(),
+      );
+      this.synchronizer = instance;
     }
     return this.synchronizer;
   }
@@ -95,18 +138,19 @@ export class LocalAccess {
     if (this.granted !== owner) return;
     if (!this.account || this.accountOwner !== owner) {
       this.accountOwner = owner;
-      this.account = new CloudAccount(
+      const account: CloudAccount = new CloudAccount(
         this.store,
         "noto.staging." + owner,
-        () => this.granted === owner && this.accountOwner === owner,
+        () => this.account === account && this.granted === owner && this.accountOwner === owner,
         this.provider,
         this.now,
       );
+      this.account = account;
     }
     return this.account;
   }
   get choosingGoogle() {
-    return this.account?.requesting ?? false;
+    return this.account?.choosing ?? false;
   }
   readonly receipts = new ReceiptInbox();
   tools?: Tools;
@@ -137,8 +181,42 @@ export class LocalAccess {
     this.selection = undefined;
     this.pendingRestore = undefined;
   }
-  private pendingRestore?: { token: string; commit: () => void };
+  private pendingRestore?: { token: string; created: number; commit: () => void };
   private granted: string | null = null;
+  // RAM only. Suspending revokes live access, while an explicit lock also
+  // invalidates the original PIN grant. Resuming never extends its lifetime.
+  private recentPin?: { owner: string; verifiedAt: number; awayAt?: number };
+  get sessionOpen() {
+    return this.granted !== null;
+  }
+  suspend() {
+    const session = this.recentPin;
+    if (session && this.granted === session.owner) {
+      const now = this.now();
+      if (now < session.verifiedAt || now - session.verifiedAt >= pinWindowMs)
+        this.recentPin = undefined;
+      else session.awayAt = now;
+    }
+    this.revokeAccess();
+  }
+  resumeSession() {
+    const session = this.recentPin;
+    if (!session || session.awayAt === undefined || this.granted !== null) return false;
+    this.recentPin = undefined;
+    const now = this.now();
+    if (
+      now < session.awayAt ||
+      now - session.verifiedAt >= pinWindowMs ||
+      !this.active() ||
+      this.context().owner !== session.owner ||
+      this.waitSeconds() > 0
+    )
+      return false;
+    this.granted = session.owner;
+    this.recentPin = { owner: session.owner, verifiedAt: session.verifiedAt };
+    void this.google()?.resume();
+    return true;
+  }
   private market?: MarketService;
   constructor(
     private db: Database,
@@ -176,17 +254,25 @@ export class LocalAccess {
     return { profile, record, owner };
   }
   lock() {
+    this.recentPin = undefined;
+    this.revokeAccess();
+  }
+  private revokeAccess() {
+    this.granted = null;
+    this.account?.suspend();
+    this.archives?.dispose();
+    this.archives = undefined;
     this.synchronizer?.stop();
-    this.synchronizer=undefined;
+    this.synchronizer = undefined;
     this.pendingRestore = undefined;
     this.market?.stop();
     this.market = undefined;
-    this.granted = null;
   }
   existing() {
     return profiles.filter((profile) => !!this.record(profile));
   }
   logout() {
+    if(this.active()) this.db.runSync("DELETE FROM ui_resume WHERE owner=?",this.context().owner);
     if (this.provider && this.active() && this.active() !== "demo") {
       const owner = this.context().owner;
       const account =
@@ -244,6 +330,7 @@ export class LocalAccess {
     );
     this.store.setItem(current, profile);
     this.granted = owner;
+    this.recentPin = { owner, verifiedAt: this.now() };
   }
   waitSeconds() {
     return Math.max(0, Math.ceil((this.context().record.until - this.now()) / 1000));
@@ -252,6 +339,7 @@ export class LocalAccess {
     this.lock();
     if (!this.verify(pin)) return false;
     this.granted = this.context().owner;
+    this.recentPin = { owner: this.granted, verifiedAt: this.now() };
     void this.google()?.resume();
     return true;
   }
@@ -273,7 +361,19 @@ export class LocalAccess {
   private authorizePin(pin: string) {
     this.authorized();
     check(this.verify(pin), "Invalid PIN");
-    return this.context().owner;
+    const owner = this.context().owner;
+    this.recentPin = { owner, verifiedAt: this.now() };
+    return owner;
+  }
+  saveResume(state:string) {
+    const {owner}=this.context();
+    check(this.granted===owner,"Locked");
+    vault.saveResume(this.db,owner,this.fileKey(owner),state,this.random);
+  }
+  takeResume() {
+    const {owner}=this.context();
+    check(this.granted===owner,"Locked");
+    return vault.takeResume(this.db,owner,()=>this.fileKey(owner));
   }
   private fileKey(owner: string) {
     const slot = "noto.files." + owner;
@@ -349,18 +449,24 @@ export class LocalAccess {
     if (matches) {
       this.store.setItem("noto.verified." + owner, this.now() + ":" + before);
     } else {
-      this.pendingRestore = { token, commit };
+      this.pendingRestore = { token, commit, created: this.now() };
     }
     return { ...report, token, matches };
   }
   restore(pin: string, token: string) {
     this.authorizePin(pin);
     check(this.pendingRestore && this.pendingRestore.token === token, "Invalid preview");
+    const age = this.now() - this.pendingRestore.created;
+    if (age < 0 || age >= 120000) {
+      this.pendingRestore = undefined;
+      throw Error("Expired preview");
+    }
     this.market?.stop();
     this.market = undefined;
     const plan = this.pendingRestore;
     this.pendingRestore = undefined;
     this.synchronizer?.stop();
+    this.archives?.stop();
     plan.commit();
     // Clear the previous profile's scheduled notifications even if the UI cannot reload.
     void this.alerts?.sync(null, "id", false, null);
@@ -387,6 +493,20 @@ export class LocalAccess {
   reconcile() {
     this.routine({ action: "check" });
     return this.summary();
+  }
+  inactivityStart(kind: "recording" | "syncing", reset = false) {
+    const { owner } = this.context();
+    check(this.granted === owner, "Locked");
+    const key = "noto.idle." + kind + "." + owner;
+    const start = Number(this.store.getItem(key));
+    const now = this.now();
+    if (reset) {
+      if (start) this.store.setItem(key, "");
+      return now;
+    }
+    if (start > 0 && start <= now) return start;
+    this.store.setItem(key, String(now));
+    return now;
   }
   summary() {
     const { owner } = this.context();
@@ -663,6 +783,14 @@ export class LocalAccess {
         ? before.fromFund
         : (input.fromFund ?? undefined);
     check(!before || before.kind === kind, "Different transaction");
+    const validateCategory = (code: string) => {
+      if (!code.startsWith("cat:")) return;
+      const prefix = kind === "income" ? "cat:income:" : "cat:expense:";
+      check(owner === this.granted && code.startsWith(prefix) && customKey(code) &&
+        vault.options(this.db, owner).custom?.[code], "Invalid custom category");
+    };
+    if (kind === "expense" && input.splits) input.splits.forEach(s => validateCategory(s.category));
+    else if (kind === "income" || kind === "expense" || kind === "refund") validateCategory(category);
     const common = {
       id: edit?.id ?? "input." + key(id),
       amount,

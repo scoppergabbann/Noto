@@ -1,3 +1,4 @@
+import { useRestoredState } from "../ui/resume";
 import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import {
@@ -64,29 +65,35 @@ export function BullionForm({
     sale = op === "sell",
     del = op === "remove",
     pricing = op === "price";
-  const [fresh, buy] = useState(false),
-    [account, select] = useState("");
-  const [brand, setBrand] = useState<Brand>(x?.buy.brand ?? initial),
-    [custom, setCustom] = useState("");
+  const [fresh, buy] = useRestoredState("BullionForm.fresh", false),
+    [account, select] = useRestoredState("BullionForm.account", "");
+  const [brand, setBrand] = useRestoredState<Brand>("BullionForm.brand", x?.buy.brand ?? initial),
+    [custom, setCustom] = useRestoredState("BullionForm.custom", "");
   const brands = [
     ...new Set<Brand>([...goldBrands, ...gold.held.map((p) => p.buy.brand), ...gold.manual.keys()]),
   ];
-  const [menu, toggle] = useState(false);
-  const [size, setSize] = useState(x?.buy.weightMg ?? 1000);
-  const [other, change] = useState(x ? String(x.buy.weightMg / 1000).replace(".", ",") : "");
-  const [qty, quantity] = useState(edit && x ? String(x.count) : "1");
-  const [date, setDate] = useState(
+  const [menu, toggle] = useRestoredState("BullionForm.menu", false);
+  const [size, setSize] = useRestoredState("BullionForm.size", x?.buy.weightMg ?? 1000);
+  const [other, change] = useRestoredState(
+    "BullionForm.other",
+    x ? String(x.buy.weightMg / 1000).replace(".", ",") : "",
+  );
+  const [qty, quantity] = useRestoredState("BullionForm.qty", edit && x ? String(x.count) : "1");
+  const [saleDate, setSaleDate] = useRestoredState("BullionForm.saleDate", day);
+  const [date, setDate] = useRestoredState(
+    "BullionForm.date",
     edit && x ? (x.buy.purchased ?? (x.buy.count === undefined ? x.buy.date : "")) : "",
   );
-  const [certificate, setCertificate] = useState("");
-  const [unit, per] = useState(!edit);
-  const [price, setPrice] = useState(
+  const [certificate, setCertificate] = useRestoredState("BullionForm.certificate", "");
+  const [unit, per] = useRestoredState("BullionForm.unit", !edit);
+  const [price, setPrice] = useRestoredState(
+    "BullionForm.price",
     pricing ? String(gold.manual.get(brand)?.price || "") : edit ? String(x?.cost ?? "") : "",
   );
-  const [exact, preserve] = useState<number>();
-  const [fee, setFee] = useState("");
+  const [exact, preserve] = useRestoredState<number | undefined>("BullionForm.exact", undefined);
+  const [fee, setFee] = useRestoredState("BullionForm.fee", "");
   const [err, fail] = useState("");
-  const [auto, setAuto] = useState(false);
+  const [auto, setAuto] = useRestoredState("BullionForm.auto", false);
   const accounts = book.accounts.filter(
     (a) => a.currency === "IDR" && !a.archived && a.type !== "asset",
   );
@@ -132,6 +139,7 @@ export function BullionForm({
         const fees = decimal(fee || "0", 0);
         event = {
           ...base,
+          date: saleDate,
           reference: x.buy.id,
           action: "sell",
           count,
@@ -166,7 +174,7 @@ export function BullionForm({
       event,
       next,
       piece: next.gold.held.find((p) => p.buy.id === (x?.buy.id ?? id)),
-      sold: next.gold.sales.at(-1),
+      sold: next.gold.sales.find((s) => s.event.id === id),
     };
   }
   let result: ReturnType<typeof preview>,
@@ -202,7 +210,7 @@ export function BullionForm({
   return (
     <Sheet inline title={titles[op]} full={!del} onBack={back}>
       {x && !pricing && (
-        <Card compact>
+        <Card>
           <Label x={x} />
         </Card>
       )}
@@ -364,6 +372,17 @@ export function BullionForm({
                   preserve(undefined);
                 }}
               />
+              {sale && x && (
+                <Text style={s.small}>Acuan buyback per gram · {amount(perGram(x))}</Text>
+              )}
+              {sale && (
+                <Field
+                  temporal="date"
+                  label="Tanggal penjualan"
+                  value={saleDate}
+                  set={setSaleDate}
+                />
+              )}
               {sale && <Field label="Potongan total (Rp)" value={fee} set={setFee} formatIdr />}
               {(fresh || sale) && (
                 <Choice
@@ -394,7 +413,8 @@ export function BullionForm({
                 </Text>
               )}
               {result && (
-                <Card compact>
+                <Card>
+                  <Text style={ui.heading}>Rincian transaksi</Text>
                   {sale && result.sold ? (
                     <>
                       <Line

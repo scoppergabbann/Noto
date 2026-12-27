@@ -1,4 +1,4 @@
-import { CloudAccount, type Identity } from "../src/data/cloudAccount";
+import { CloudAccount, GoogleSetup, type Identity } from "../src/data/cloudAccount";
 import { googleProvider } from "../src/data/google";
 
 const identity = {
@@ -7,8 +7,24 @@ const identity = {
   refresh: "synthetic",
   expires: 1000000,
 };
+it("revokes unconfirmed Google setup after two minutes and prevents reuse", async () => {
+  jest.useFakeTimers();
+  try {
+    const { provider } = setup();
+    const pending = new GoogleSetup();
+    await pending.start(provider);
+    expect(pending.valid()).toBe(true);
+    jest.advanceTimersByTime(120000);
+    expect(provider.revoke).toHaveBeenCalledWith(identity.refresh);
+    expect(pending.take(provider)).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 function setup() {
   let saved = "";
+  let rejectWrites = false;
   let unlocked = true;
   let now = 100;
   const provider = {
@@ -22,6 +38,7 @@ function setup() {
       {
         getItem: () => saved || null,
         setItem: (_, v) => {
+          if (rejectWrites) throw Error("Device storage unavailable");
           saved = v;
         },
       },
@@ -35,6 +52,9 @@ function setup() {
     account: make(),
     make,
     value: () => saved,
+    blockWrites: (v: boolean) => {
+      rejectWrites = v;
+    },
     lock: (v: boolean) => {
       unlocked = !v;
     },
@@ -44,6 +64,44 @@ function setup() {
   };
 }
 
+it("persists only the allowed session fields and discards a bearer on lock", async () => {
+  const { account, provider, value, lock } = setup();
+  const extra = {
+    ...identity,
+    access: "volatile",
+    access_token: "unexpected",
+    id_token: "unexpected",
+  };
+  provider.login.mockResolvedValueOnce(extra);
+  await account.login();
+  account.confirm();
+  expect(value()).not.toContain("unexpected");
+  lock(true);
+  account.suspend();
+  lock(false);
+  provider.renew.mockResolvedValueOnce({ ...identity, access: "fresh" });
+  await account.exchange(
+    identity.id,
+    { action: "pull", device: "test", base: 0 },
+    new AbortController().signal,
+  );
+  expect(provider.exchange.mock.calls[0]).toEqual(["fresh", expect.anything(), expect.anything()]);
+});
+it("stops cloud work when secure storage cannot complete sign-out, then allows retry", async () => {
+  const { account, provider, blockWrites, value } = setup();
+  await account.login();
+  account.confirm();
+  blockWrites(true);
+  expect(account.signOut()).toBe(false);
+  expect(account.subject()).toBeUndefined();
+  await account.resume(true);
+  expect(provider.renew).not.toHaveBeenCalled();
+  expect(account.view()?.status).toBe("failed");
+  blockWrites(false);
+  expect(account.signOut()).toBe(true);
+  expect(value()).not.toContain(identity.refresh);
+  expect(account.subject()).toBeUndefined();
+});
 it("keeps bearer credentials out of storage and blocks exchanges after logout", async () => {
   const { account, provider, value } = setup();
   provider.login.mockResolvedValueOnce({ ...identity, access: "memory-only" });

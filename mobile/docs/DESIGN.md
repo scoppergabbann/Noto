@@ -11,7 +11,7 @@ Buka hanya gambar yang sesuai fase. Semua PNG asli dipertahankan sebagai referen
 | [Home](../../visuals/home.png) | **Kiri, D2**. Kartu espresso bermotif garis bukit dan matahari. Ganti navigasi lama dengan Home, Activity, +, Wallet, Insights |
 | [Brand](../../visuals/brand.png) | **Kanan, C Wallet**. Ikon dompet karamel, splash gading. Sunrise dipakai untuk login |
 | [Privacy](../../visuals/privacy.png) | Login, PIN dan avatar profil. Demo development tanpa login Google aktif |
-| [Quick Add](../../visuals/quick-add.png) | **A + C**. C saat diketuk, A saat ditahan atau pemilih jenis dibuka. Sediakan cara setara untuk TalkBack |
+| [Quick Add](../../visuals/quick-add.png) | **18A.2**. Ketuk +, tekan lama dan TalkBack membuka pemilih jenis. Form terbuka setelah pengguna memilih pintasan. |
 | [Activity](../../visuals/activity.png) | List dan Calendar. Tampilan tanggal, pencarian dan filter |
 | [Detail](../../visuals/detail.png) | Struk digital dan formulir edit. Konfirmasi simpan hanya setelah berhasil |
 | [Wallet](../../visuals/wallet.png) | Overview, Assets, Liabilities. Buka detail dari baris |

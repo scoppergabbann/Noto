@@ -65,7 +65,7 @@ export type GoldPanel = {
 export type Panel =
   | { bullion: string }
   | "idx"
-  | { scan: import("../data/receipts").Result | null }
+  | { scan: import("../data/receipts").Result | null; fromHome?: boolean }
   | { market: import("../data/market").Feed }
   | GoldPanel
   | StockPanel
@@ -129,9 +129,11 @@ export function useDemo() {
   const access = useContext(AccessContext);
   const labels = access?.totals?.settings?.labels;
   const base = dictionary[session.language];
+  const custom=access?.totals?.settings.custom;
   const t = labels
     ? {
         ...base,
+        ...Object.fromEntries(Object.entries(custom??{}).map(([k,v])=>[k,v.label])),
         ...Object.fromEntries(
           Object.entries(labels)
             .filter(([, v]) => v.label)
@@ -139,5 +141,5 @@ export function useDemo() {
         ),
       }
     : base;
-  return { ...session, t };
+  return { ...session, t:t as typeof base & Record<`cat:${string}`,string> };
 }

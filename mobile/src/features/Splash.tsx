@@ -20,7 +20,7 @@ type Props = {
  * 0–1 dtk: background ivory (#FAF9F7)
  * 1–2 dtk: ikon dompet muncul
  * 2–3 dtk: tulisan Noto. muncul
- * 3–4 dtk: tagline Noto urip, noto finansial. muncul
+ * 3–4 dtk: tagline Noto urip, noto financial. muncul
  * 4–5 dtk: transisi halus menuju aplikasi
  *
  * Tidak menampilkan saldo atau data pribadi apa pun.
@@ -88,7 +88,7 @@ export function Splash({ reducedMotion, onFinish }: Props) {
   return (
     <Animated.View
       testID="noto-splash"
-      accessibilityLabel="Noto. Noto urip, noto finansial."
+      accessibilityLabel="Noto. Noto urip, noto financial."
       style={[styles.overlay, { opacity: screenOpacity }]}
     >
       <View style={styles.content}>
@@ -121,7 +121,7 @@ export function Splash({ reducedMotion, onFinish }: Props) {
             opacity: reducedMotion ? (stage >= 3 ? 1 : 0) : taglineOpacity,
           }}
         >
-          <Text style={styles.tagline}>Noto urip, noto finansial.</Text>
+          <Text style={styles.tagline}>Noto urip, noto financial.</Text>
         </Animated.View>
       </View>
     </Animated.View>

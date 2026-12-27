@@ -48,3 +48,9 @@ Semua 20 tabel berada di skema `noto` dengan RLS aktif dan dipaksa. Skema belum 
 2. Uji ulang dengan dua akun Google sintetis, sesi kedaluwarsa, pergantian perangkat dan token nyata dari lingkungan staging. Cek hak bawaan, paparan skema, akses API dan Storage secara terpisah.
 3. Validasi pencatatan dan konflik menggunakan mesin keuangan bersama. Uji dua perangkat serentak, operasi berulang dan pemulihan setelah kegagalan. Tes lokal belum mensimulasikan konkurensi jaringan.
 4. Verifikasi kebijakan retensi dan penghapusan sebelum data nyata. Rancangan memakai ON DELETE CASCADE dari auth.users ke profil dan baris miliknya. Penghapusan objek Storage memerlukan prosedur terpisah. Tidak ada izin DELETE untuk tiga peran aplikasi.
+
+## Penyimpanan privat 17.5 dan 17.7
+
+Fungsi noto-vault terpisah dari noto-api. Jalankan npm run bundle:vault dari cloud sebelum deploy. Kode sumber berada di vault.mjs dan vault-edge.mjs. Berkas index.ts keluaran esbuild diabaikan Git. Proyek yang diizinkan hanya noto-staging. Fungsi memakai autentikasi JWT gateway, memeriksa identitas Google via Auth dan membatasi nama objek ke folder UID terverifikasi. Akses Storage langsung dari aplikasi tidak diperlukan. Jangan memberikan akses publik atau kebijakan Storage umum ke bucket ini.
+
+Bucket privat noto-vault-v1 dibuat melalui Storage API saat permintaan Google terverifikasi pertama jika belum ada. Fungsi menolak bucket publik. Operasi list, write, read dan trim hanya menerima nama tervalidasi. Tidak ada operasi overwrite atau hapus bebas. Retensi berjalan per jenis setelah perangkat mengunduh dan memverifikasi salinan baru. Tabel metadata 17.1 belum dipakai oleh jalur ini. Sebelum rilis verifikasi bucket dan pemulihan dua akun sintetis nyata, ukur pemakaian, uji kegagalan jaringan serta siapkan prosedur penghapusan objek akun. Lihat [panduan](../mobile/HANDOFF_17_5_7.md).

@@ -1,11 +1,13 @@
+import { CustomCategory, CategoryIcons } from "./CustomCategory";
+import { budgetParent, customKey, type CustomKey } from "../../../shared/finance";
 import { useState } from "react";
 import { Text, View, TextInput, Image } from "react-native";
 import { useAccess } from "../ui/access";
 import { useDemo } from "../ui/session";
-import { Card, Button } from "../ui/components";
+import { Card, StatusRow, Button } from "../ui/components";
 import { Sheet } from "../ui/Sheet";
 import { color, ui } from "../ui/theme";
-import { formatMoney, dictionary } from "../ui/copy";
+import { formatMoney, dictionary, displayDate, locale } from "../ui/copy";
 import { Icon } from "../ui/Art";
 import { Action, Choice, Field, Line, styles, type Totals } from "./WalletParts";
 import { categories } from "../data/activity";
@@ -22,7 +24,8 @@ export function Settings({ totals }: { totals: Totals }) {
   const { preferences, shortcut } = useAccess();
   const { t, language, show } = useDemo();
   const { settings, activity } = totals;
-  const [name, setName] = useState(settings.name);
+  const [custom, editCustom] = useState<CustomKey | "new">();
+  const [remove, confirmRemove] = useState<string>();
   const [page, setPage] = useState("categories");
   const [current, choose] = useState<Category>();
   const [label, rename] = useState("");
@@ -35,7 +38,7 @@ export function Settings({ totals }: { totals: Totals }) {
       const labels = current
         ? { ...settings.labels, [current]: { label: label.trim(), icon, archived } }
         : settings.labels;
-      preferences({ name: name.trim(), labels });
+      preferences({ labels });
       setError(false);
       setSaved(true);
       choose(undefined);
@@ -43,37 +46,124 @@ export function Settings({ totals }: { totals: Totals }) {
       setError(true);
     }
   }
+  const archived = page === "archived";
+  const customItems = settings.custom ?? {};
+  const visible = Object.keys(customItems)
+    .filter(customKey)
+    .filter((k) => customItems[k].archived === archived);
+  function categoryGroup(kind: "expense" | "income") {
+    const builtins = categories[kind].filter(
+      (k) => (kind === "expense" || k !== "other") && !!settings.labels[k]?.archived === archived,
+    );
+    const items = visible.filter((k) => k.startsWith("cat:" + kind + ":"));
+    const roots: (Category | CustomKey)[] = [
+      ...builtins,
+      ...items.filter((k) => !budgetParent(k) || budgetParent(k) === k),
+    ];
+    const children = new Map<string, CustomKey[]>();
+    const orphans: CustomKey[] = [];
+    for (const k of items) {
+      const parent = budgetParent(k);
+      if (!parent || parent === k) continue;
+      if (!roots.some((root) => root === parent)) orphans.push(k);
+      else children.set(parent, [...(children.get(parent) ?? []), k]);
+    }
+    if (!roots.length && !orphans.length) return null;
+    function row(k: Category | CustomKey, nested = false) {
+      if (!customKey(k))
+        return (
+          <Line
+            key={k}
+            label={t[k]}
+            icon={settings.labels[k]?.icon ?? k}
+            onPress={() => {
+              choose(k);
+              rename(settings.labels[k]?.label || dictionary[language][k]);
+              setIcon(settings.labels[k]?.icon ?? k);
+              setSaved(false);
+              setError(false);
+            }}
+          />
+        );
+      const item = customItems[k];
+      const parent = budgetParent(k);
+      return (
+        <Button
+          key={k}
+          style={[styles.line, nested && { marginLeft: 24 }]}
+          onPress={() => {
+            editCustom(k);
+            setSaved(false);
+          }}
+        >
+          <View style={[styles.icon, { backgroundColor: item.color + "18" }]}>
+            <Icon name={item.icon} tint={item.color} size={20} />
+          </View>
+          <View style={ui.grow}>
+            <Text style={ui.label}>{item.label}</Text>
+            {!nested && parent && parent !== k && (
+              <Text style={ui.body}>{t[parent as keyof typeof t]}</Text>
+            )}
+          </View>
+          <Icon name="next" tint={color.muted} size={16} />
+        </Button>
+      );
+    }
+    return (
+      <Card compact>
+        <Text style={ui.heading}>{t[kind]}</Text>
+        {roots.flatMap((k) => [
+          row(k),
+          ...(children.get(k) ?? []).map((child) => row(child, true)),
+        ])}
+        {orphans.map((k) => row(k))}
+      </Card>
+    );
+  }
   const accounts = activity.book.accounts.filter((a) => a.archived);
   const audit = Array.from(activity.history, ([id, list]) => ({ id, list })).filter(
     (a) => a.list.length > 1,
   );
   return (
     <Sheet
-      title={current ? t[current] : t.settings}
+      title={
+        custom
+          ? custom === "new"
+            ? t.newCategory
+            : customItems[custom].label
+          : current
+            ? t[current]
+            : t.settings
+      }
+      inline
       full
-      onBack={() => (current ? choose(undefined) : show("profile"))}
+      onBack={() => {
+        setError(false);
+        if (custom) editCustom(undefined);
+        else if (current) choose(undefined);
+        else show("profile");
+      }}
     >
       {error && <Text style={ui.body}>{t.writeError}</Text>}
-      {current ? (
-        <>
-          <Text style={ui.body}>
-            {t.categoryCode} · {current}
-          </Text>
-          <Field label={t.renameCategory} maxLength={32} value={label} set={rename} />
-          <Text style={ui.heading}>{t.icon}</Text>
-          <View style={styles.wrap}>
-            {icons.map((k) => (
-              <Button
-                key={k}
-                onPress={() => setIcon(k)}
-                accessibilityLabel={t.icon + " " + k}
-                accessibilityState={{ selected: icon === k }}
-                style={icon === k ? styles.selected : styles.action}
-              >
-                <Icon name={k} tint={icon === k ? color.cream : color.ink} />
-              </Button>
-            ))}
+      {custom ? (
+        <CustomCategory
+          key={custom}
+          id={custom === "new" ? undefined : custom}
+          editor={() => editCustom(undefined)}
+          onSave={() => setSaved(true)}
+        />
+      ) : current ? (
+        <Card>
+          <View style={ui.row}>
+            <View style={[styles.icon, { backgroundColor: color.sand }]}>
+              <Icon name={icon} tint={color.action} />
+            </View>
+            <Text style={[ui.heading, ui.grow]}>
+              {label.trim() || dictionary[language][current]}
+            </Text>
           </View>
+          <Field label={t.renameCategory} maxLength={32} value={label} set={rename} />
+          <CategoryIcons icon={icon} pick={setIcon} />
           <Action title={t.saveChanges} primary run={() => save(!!previous?.archived)} />
           {current !== "other" && (
             <Action
@@ -81,19 +171,9 @@ export function Settings({ totals }: { totals: Totals }) {
               run={() => save(!previous?.archived)}
             />
           )}
-        </>
+        </Card>
       ) : (
         <>
-          <Field
-            label={t.profileName}
-            value={name}
-            maxLength={40}
-            set={(v) => {
-              setName(v);
-              setSaved(false);
-            }}
-          />
-          <Action title={t.saveChanges} run={() => save(false)} primary />
           {saved && (
             <Text accessibilityLiveRegion="polite" style={ui.body}>
               {t.toolsSaved}
@@ -105,31 +185,38 @@ export function Settings({ totals }: { totals: Totals }) {
               t[k],
             ])}
             value={page}
-            select={setPage}
+            select={(next) => {
+              setPage(next);
+              setSaved(false);
+              confirmRemove(undefined);
+              setError(false);
+            }}
           />
-          {page === "categories" ? <Text style={ui.body}>{t.customHelp}</Text> : null}
-          {(page === "categories" || page === "archived") &&
-            codes
-              .filter((k) => !!settings.labels[k]?.archived === (page === "archived"))
-              .map((k) => (
-                <Line
-                  key={k}
-                  label={t[k]}
-                  hint={k}
-                  icon={settings.labels[k]?.icon ?? k}
-                  onPress={() => {
-                    choose(k);
-                    rename(settings.labels[k]?.label || dictionary[language][k]);
-                    setIcon(settings.labels[k]?.icon ?? k);
-                    setSaved(false);
-                  }}
-                />
-              ))}
+          {page === "categories" && (
+            <Button
+              style={[styles.primary, ui.row]}
+              onPress={() => {
+                editCustom("new");
+                setSaved(false);
+              }}
+            >
+              <Icon name="plus" tint={color.cream} size={20} />
+              <Text style={[ui.label, styles.light]}>{t.newCategory}</Text>
+            </Button>
+          )}
+          {(page === "categories" || archived) && (
+            <>
+              {categoryGroup("expense")}
+              {categoryGroup("income")}
+            </>
+          )}
           {page === "archived" && (
             <>
-              {!accounts.length && !codes.some((k) => settings.labels[k]?.archived) && (
-                <Text style={ui.body}>{t.noTools}</Text>
-              )}
+              {!accounts.length &&
+                !Object.values(settings.custom ?? {}).some((v) => v.archived) &&
+                !codes.some((k) => settings.labels[k]?.archived) && (
+                  <StatusRow icon="info" text={t.noTools} />
+                )}
               {accounts.map((a) => (
                 <Line
                   label={a.name}
@@ -142,22 +229,56 @@ export function Settings({ totals }: { totals: Totals }) {
           )}
           {page === "templates" && (
             <>
-              {!activity.templates.length && <Text style={ui.body}>{t.noTools}</Text>}
+              {!activity.templates.length && (
+                <Card>
+                  <Text style={ui.heading}>{t.templates}</Text>
+                  <StatusRow icon="info" text={t.emptyTemplates} />
+                </Card>
+              )}
               {activity.templates.map((e) => (
                 <Card compact key={e.id}>
                   <Line
                     label={e.merchant || e.note || t[e.kind]}
+                    icon={e.kind === "income" ? "income" : "wallet"}
+                    hint={t[e.kind]}
                     value={formatMoney(e.amount, e.currency, language)}
                     onPress={() => show({ action: "template", id: e.id, version: 0 })}
                   />
-                  <Action title={t.dropTemplate} run={() => shortcut("template", e.id, false)} />
+                  {remove === e.id ? (
+                    <>
+                      <Text style={ui.body}>{t.removeTemplateHint}</Text>
+                      <View style={ui.row}>
+                        <Button style={ui.grow} onPress={() => confirmRemove(undefined)}>
+                          <Text style={ui.link}>{t.cancelRestore}</Text>
+                        </Button>
+                        <Button
+                          style={ui.grow}
+                          onPress={() => {
+                            try {
+                              shortcut("template", e.id, false);
+                              confirmRemove(undefined);
+                              setError(false);
+                            } catch {
+                              setError(true);
+                            }
+                          }}
+                        >
+                          <Text style={[ui.label, styles.warn]}>{t.dropTemplate}</Text>
+                        </Button>
+                      </View>
+                    </>
+                  ) : (
+                    <Button onPress={() => confirmRemove(e.id)}>
+                      <Text style={ui.link}>{t.dropTemplate}</Text>
+                    </Button>
+                  )}
                 </Card>
               ))}
             </>
           )}
           {page === "audit" && (
             <>
-              {!audit.length && <Text style={ui.body}>{t.noTools}</Text>}
+              {!audit.length && <StatusRow icon="info" text={t.noTools} />}
               {audit.map((a) => (
                 <Card key={a.id} compact>
                   {a.list.map((e) => (
@@ -183,6 +304,27 @@ function nativeFiles() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- only Android file actions load these modules
   return require("../data/deviceFiles") as typeof import("../data/deviceFiles");
 }
+function period(day: string, language: "id" | "en") {
+  return new Date(day + "T00:00:00Z").toLocaleDateString(locale[language], {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+function Details({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button style={ui.row} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
+        <Text style={[ui.link, ui.grow]}>{label}</Text>
+        <View style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }}>
+          <Icon name="next" size={16} tint={color.action} />
+        </View>
+      </Button>
+      {open && children}
+    </>
+  );
+}
 function BackupStatus() {
   const { files } = useAccess();
   const { t, language } = useDemo();
@@ -194,29 +336,34 @@ function BackupStatus() {
     }
   });
   return (
-    <Card compact>
+    <View style={styles.stack}>
       <Text style={ui.label}>{t.localSave}</Text>
       {status ? (
         <>
           <Text style={ui.body}>
-            {t.lastVerified} · {new Date(status.checkedAt).toLocaleString(
-              language === "id" ? "id-ID" : "en-GB",
-              { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" },
-            )}
+            {t.lastVerified} ·{" "}
+            {new Date(status.checkedAt).toLocaleString(language === "id" ? "id-ID" : "en-GB", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
           </Text>
           <Text style={ui.label}>{status.current ? t.backupCurrent : t.backupChanged}</Text>
         </>
       ) : (
-        <Text style={ui.body}>{t.noVerifiedFile}</Text>
+        <StatusRow icon="info" text={t.noVerifiedFile} />
       )}
-      <Text style={ui.body}>{t.backupGuide}</Text>
-    </Card>
+    </View>
   );
 }
 
 export function Files({ totals }: { totals: Totals }) {
   const { files, capture } = useAccess();
-  const { t, show } = useDemo();
+  const { t, show, language, currency } = useDemo();
+  const [query, search] = useState("");
+  const [limit, setLimit] = useState(10);
   const [selected, setSelected] = useState(() => files.selected());
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -224,7 +371,27 @@ export function Files({ totals }: { totals: Totals }) {
   const [receipt, setReceipt] = useState("");
   const [picture, setPicture] = useState("");
   const [grid, setGrid] = useState<Grid>();
+  const candidates =
+    selected?.kind === "attachment"
+      ? totals.activity.rows.filter(
+          (row) =>
+            row.event.kind !== "gold" &&
+            !totals.attachments.includes(row.id) &&
+            [
+              row.event.merchant,
+              t[row.event.kind],
+              row.account,
+              row.event.date,
+              displayDate(row.event.date, language),
+            ]
+              .join(" ")
+              .toLowerCase()
+              .includes(query.trim().toLowerCase()),
+        )
+      : [];
   function reset() {
+    search("");
+    setLimit(10);
     files.discard();
     setSelected(null);
     setTask(undefined);
@@ -262,8 +429,10 @@ export function Files({ totals }: { totals: Totals }) {
   }
   if (capture.enabled || capture.pending)
     return (
-      <Sheet title={t.files} onBack={() => show("profile")}>
-        <Text style={ui.body}>{t.noAccess}</Text>
+      <Sheet inline full title={t.files} onBack={() => show("profile")}>
+        <Card>
+          <Line icon="lock" label={t.noAccess} />
+        </Card>
       </Sheet>
     );
   if (task)
@@ -279,7 +448,8 @@ export function Files({ totals }: { totals: Totals }) {
     );
   return (
     <Sheet
-      title={t.files}
+      title={picture ? t.attachments : selected?.kind === "attachment" ? t.chooseReceipt : t.files}
+      inline
       full
       onBack={() => {
         if (selected || receipt || picture) reset();
@@ -288,7 +458,7 @@ export function Files({ totals }: { totals: Totals }) {
     >
       {error && <Text style={{ ...ui.body, color: color.negative }}>{t.fileError}</Text>}
       {busy ? (
-        <Text style={ui.body}>{t.busy}</Text>
+        <StatusRow busy text={t.busy} />
       ) : picture ? (
         <Image
           source={{ uri: picture }}
@@ -298,24 +468,43 @@ export function Files({ totals }: { totals: Totals }) {
       ) : selected ? (
         <Card>
           <Text style={ui.heading}>
-            {selected.kind.toUpperCase()} · {Math.ceil(selected.bytes.length / 1024)} KB
+            {selected.kind === "attachment"
+              ? t.attachments
+              : selected.kind === "backup"
+                ? t.openBackup
+                : selected.kind.toUpperCase()}{" "}
+            · {Math.ceil(selected.bytes.length / 1024)} KB
           </Text>
           {selected.kind === "attachment" ? (
             <>
-              <Text style={ui.body}>{t.attachHelp}</Text>
-              {totals.activity.rows
-                .filter((r) => r.event.kind !== "gold" && !totals.attachments.includes(r.id))
-                .map((row) => (
-                  <Line
-                    key={row.id}
-                    label={row.event.merchant || t[row.event.kind]}
-                    hint={row.event.date + " · " + row.account}
-                    onPress={() => {
-                      setReceipt(row.id);
-                      open(selected);
-                    }}
-                  />
-                ))}
+              <Field
+                label={t.search}
+                value={query}
+                set={(v) => {
+                  search(v);
+                  setLimit(10);
+                }}
+              />
+              {!candidates.length && <Text style={ui.body}>{t.noResults}</Text>}
+              {candidates.slice(0, limit).map((row) => (
+                <Line
+                  key={row.id}
+                  label={row.event.merchant || t[row.event.kind]}
+                  hint={displayDate(row.event.date, language) + " · " + row.account}
+                  value={
+                    !totals.settings.maskBalances && "amount" in row.event
+                      ? formatMoney(row.event.amount, row.event.currency, language)
+                      : undefined
+                  }
+                  onPress={() => {
+                    setReceipt(row.id);
+                    open(selected);
+                  }}
+                />
+              ))}
+              {limit < candidates.length && (
+                <Action title={t.moreRows} run={() => setLimit(limit + 10)} />
+              )}
             </>
           ) : (
             <Action
@@ -328,59 +517,88 @@ export function Files({ totals }: { totals: Totals }) {
         </Card>
       ) : (
         <>
-          <View style={{ backgroundColor: color.coffee, padding: 16, borderRadius: 16, gap: 6 }}>
-            <Text style={[ui.heading, { color: color.cream }]}>
-              {totals.cipherVersion ? "SQLCipher · " + totals.cipherVersion : t.plainDemo}
-            </Text>
-            <Text style={[ui.body, { color: color.cream }]}>{t.dataWarning}</Text>
+          <View style={{ backgroundColor: color.coffee, padding: 18, borderRadius: 22, gap: 12 }}>
+            <View style={ui.row}>
+              <Icon name="calendar" tint={color.cream} />
+              <View style={ui.grow}>
+                <Text style={[ui.heading, { color: color.cream }]}>{t.monthlyExport}</Text>
+                <Text style={[ui.label, { color: color.sand }]}>
+                  {period(totals.day, language)} · {currency}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.wrap}>
+              {(["xlsx", "pdf"] as const).map((k) => (
+                <Button
+                  key={k}
+                  style={[styles.option, ui.row, { flexBasis: 110 }]}
+                  onPress={() => setTask(k)}
+                >
+                  <Text style={[ui.label, { textAlign: "center", flexShrink: 1 }]}>
+                    {k === "xlsx" ? t.reportExcel : t.reportPdf}
+                  </Text>
+                </Button>
+              ))}
+            </View>
           </View>
-          <BackupStatus key={totals.reviewedAt} />
-          <Action title={t.makeBackup} primary run={() => setTask("backup")} />
-          <Text style={ui.body}>{t.recoveryInfo}</Text>
-          <Line icon="refresh" label={t.openBackup} onPress={() => pick("backup")} />
-          <Line
-            icon="activity"
-            label={t.importFile}
-            hint={t.pendingFile}
-            onPress={() => pick("rows")}
-          />
           <Card compact>
-            <Text style={ui.heading}>
-              {t.monthTotals} · {totals.day.slice(0, 7)}
-            </Text>
-            <Text style={ui.body}>{t.exportHelp}</Text>
-            <Line label={t.reportExcel} onPress={() => setTask("xlsx")} />
-            <Line label={t.reportPdf} onPress={() => setTask("pdf")} />
+            <Line
+              icon="activity"
+              label={t.importFile}
+              hint={t.pendingFile}
+              onPress={() => pick("rows")}
+            />
+            <Line
+              icon="lock"
+              label={t.attachments}
+              hint={t.attachHelp}
+              onPress={() => pick("attachment")}
+            />
+            {!!totals.attachments.length && (
+              <Details label={t.attachmentList + " · " + totals.attachments.length}>
+                {totals.attachments.map((id) => {
+                  const row = totals.activity.rows.find((r) => r.id === id);
+                  return row ? (
+                    <Line
+                      key={id}
+                      label={row.event.merchant || t[row.event.kind]}
+                      hint={displayDate(row.event.date, language)}
+                      onPress={() => {
+                        try {
+                          const bytes = files.attachment(id);
+                          setPicture(
+                            "data:image/" +
+                              (bytes[0] === 137 ? "png" : "jpeg") +
+                              ";base64," +
+                              base64.encode(bytes),
+                          );
+                        } catch {
+                          setError(true);
+                        }
+                      }}
+                    />
+                  ) : null;
+                })}
+              </Details>
+            )}
           </Card>
-          <Line
-            icon="lock"
-            label={t.attachments}
-            hint={t.attachHelp}
-            onPress={() => pick("attachment")}
-          />
-          {totals.attachments.map((id) => {
-            const row = totals.activity.rows.find((r) => r.id === id);
-            return row ? (
-              <Line
-                key={id}
-                label={row.event.merchant || t[row.event.kind]}
-                hint={row.event.date}
-                onPress={() => {
-                  try {
-                    const bytes = files.attachment(id);
-                    setPicture(
-                      "data:image/" +
-                        (bytes[0] === 137 ? "png" : "jpeg") +
-                        ";base64," +
-                        base64.encode(bytes),
-                    );
-                  } catch {
-                    setError(true);
-                  }
-                }}
-              />
-            ) : null;
-          })}
+          <Card>
+            <Line
+              icon="shield"
+              label={totals.cipherVersion ? t.encryptedLocal : t.plainDemo}
+              hint={t.dataWarning}
+            />
+            <BackupStatus key={totals.reviewedAt} />
+            <Action title={t.makeBackup} primary run={() => setTask("backup")} />
+            <Line icon="refresh" label={t.openBackup} onPress={() => pick("backup")} />
+            <Details label={t.backupDetails}>
+              <Text style={ui.body}>{t.backupGuide}</Text>
+              <Text style={ui.body}>{t.recoveryInfo}</Text>
+              {!!totals.cipherVersion && (
+                <Text style={ui.body}>SQLCipher · {totals.cipherVersion}</Text>
+              )}
+            </Details>
+          </Card>
         </>
       )}
     </Sheet>
@@ -404,6 +622,9 @@ function Operation({
 }) {
   const { t, language, currency } = useDemo();
   const { files, wait, reloadData } = useAccess();
+  const [column, chooseColumn] = useState<keyof Mapping>();
+  const [limit, more] = useState(10);
+  const target = receipt ? totals.activity.rows.find((r) => r.id === receipt) : undefined;
   const [map, setMap] = useState<Mapping>(() => initialMapping(grid?.headers ?? []));
   const [preview, setPreview] = useState<ReturnType<typeof files.previewImport>>();
   const [restore, setRestore] = useState<ReturnType<typeof files.previewRestore>>();
@@ -493,13 +714,18 @@ function Operation({
   ] as const;
   return (
     <Sheet
-      title={title}
+      title={preview && !pin && !done ? t.previewFile : title}
+      inline
       full
       onBack={() => {
         if (pin && !done) {
           setPin(false);
           setError("");
-        } else close();
+        } else if (preview && !done) {
+          setPreview(undefined);
+          setError("");
+        } else if (column) chooseColumn(undefined);
+        else close();
       }}
     >
       {!!error && (
@@ -508,10 +734,12 @@ function Operation({
         </Text>
       )}
       {busy ? (
-        <Text style={ui.body}>{t.busy}</Text>
+        <StatusRow busy text={t.busy} />
       ) : done ? (
         <>
-          <Text style={ui.heading}>{task === "backup" ? t.backupShared : t.fileDone}</Text>
+          <Card>
+            <Line icon="check" label={task === "backup" ? t.backupShared : t.fileDone} />
+          </Card>
           <Action title={t.back} run={close} />
         </>
       ) : pin ? (
@@ -521,7 +749,9 @@ function Operation({
         </>
       ) : task === "backup" ? (
         <>
-          <Text style={ui.body}>{archive ? t.storeKey : t.beforeBackup}</Text>
+          <Card>
+            <Line icon="lock" label={archive ? t.storeKey : t.beforeBackup} />
+          </Card>
           {archive ? (
             <Card>
               <Text style={ui.heading}>{t.recoveryKey}</Text>
@@ -538,12 +768,14 @@ function Operation({
         restore ? (
           <>
             <Text style={ui.heading}>
-              {t.verifiedBackup} · {restore.day}
+              {t.verifiedBackup} · {displayDate(restore.day, language)}
             </Text>
-            <Line label={t.eventsCount} value={String(restore.count)} />
-            <Line label={t.attachments} value={String(restore.attachments)} />
-            <Line label={t.cash} value={formatMoney(restore.cash, "IDR", language)} />
-            <Line label={t.cash} value={formatMoney(restore.usd, "USD", language)} />
+            <Card compact>
+              <Line label={t.eventsCount} value={String(restore.count)} />
+              <Line label={t.attachments} value={String(restore.attachments)} />
+              <Line label={t.cash} value={formatMoney(restore.cash, "IDR", language)} />
+              <Line label={t.cash} value={formatMoney(restore.usd, "USD", language)} />
+            </Card>
             {restore.matches ? (
               <>
                 <Text style={ui.label}>{t.backupCurrent}</Text>
@@ -586,43 +818,84 @@ function Operation({
         )
       ) : task === "import" && grid ? (
         <>
-          <Text style={ui.body}>{t.importHelp}</Text>
-          <Text style={ui.body}>
-            {t.categoryCode} · {codes.join(", ")}
-          </Text>
-          {fields.map((k) => (
-            <Choice
-              key={k}
-              label={labels[k]}
-              value={String(map[k])}
-              options={[
-                ["-1", t.emptyColumn],
-                ...grid.headers.map((h, i) => [String(i), h] as const),
-              ]}
-              select={(v) => {
-                setMap({ ...map, [k]: Number(v) });
-                setPreview(undefined);
-                setError("");
-              }}
-            />
-          ))}
-          <Action
-            title={t.previewFile}
-            run={() => {
-              try {
-                setPreview(files.previewImport(grid, map));
-                setError("");
-              } catch {
-                setError(t.columnMap);
-              }
-            }}
-          />
-          {preview && (
+          {!preview ? (
             <>
-              <Line label={t.importCount} value={String(preview.entries.length)} />
-              <Line label={t.duplicateRows} value={String(preview.duplicates.length)} />
-              {!!preview.errors.length && <Text style={ui.heading}>{t.rowIssues}</Text>}
-              {preview.errors.map((e) => (
+              <Card compact>
+                <Line
+                  icon="activity"
+                  label={t.columnMap}
+                  hint={t.fileRows + " · " + grid.rows.length}
+                />
+                <Details label={t.fileGuide}>
+                  <Text style={ui.body}>{t.importHelp}</Text>
+                  <Text style={ui.body}>
+                    {t.categoryCode} · {codes.join(", ")}
+                  </Text>
+                </Details>
+              </Card>
+              <Card compact>
+                {fields.map((k) => (
+                  <View key={k}>
+                    <Button
+                      style={ui.row}
+                      accessibilityState={{ expanded: column === k }}
+                      onPress={() => chooseColumn(column === k ? undefined : k)}
+                    >
+                      <Text style={[ui.label, ui.grow]}>{labels[k]}</Text>
+                      <Text
+                        style={[ui.grow, { textAlign: "right" }, map[k] < 0 ? ui.body : ui.link]}
+                      >
+                        {grid.headers[map[k]] || t.emptyColumn}
+                      </Text>
+                      <View style={{ transform: [{ rotate: column === k ? "90deg" : "0deg" }] }}>
+                        <Icon name="next" size={16} tint={color.muted} />
+                      </View>
+                    </Button>
+                    {column === k && (
+                      <Choice
+                        value={String(map[k])}
+                        options={[
+                          ["-1", t.emptyColumn],
+                          ...grid.headers.map((h, i) => [String(i), i + 1 + " · " + h] as const),
+                        ]}
+                        select={(v) => {
+                          setMap({ ...map, [k]: Number(v) });
+                          chooseColumn(undefined);
+                          setError("");
+                        }}
+                      />
+                    )}
+                  </View>
+                ))}
+              </Card>
+              <Action
+                title={t.previewFile}
+                primary
+                run={() => {
+                  try {
+                    setPreview(files.previewImport(grid, map));
+                    more(10);
+                    chooseColumn(undefined);
+                    setError("");
+                  } catch {
+                    setError(t.mappingError);
+                  }
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <Card compact>
+                <Line label={t.importCount} value={String(preview.entries.length)} />
+                <Line label={t.duplicateRows} value={String(preview.duplicates.length)} />
+                <Action title={t.editMapping} run={() => setPreview(undefined)} />
+              </Card>
+              {!!preview.errors.length && (
+                <Text style={[ui.heading, styles.warn]}>
+                  {t.rowIssues} · {preview.errors.length}
+                </Text>
+              )}
+              {preview.errors.slice(0, limit).map((e) => (
                 <Text style={ui.body} key={e.row}>
                   #{e.row} ·{" "}
                   {
@@ -635,10 +908,15 @@ function Operation({
                   }
                 </Text>
               ))}
-              {preview.entries.map((e) => (
+              {preview.entries.length > limit && <Text style={ui.body}>{t.previewNotice}</Text>}
+              {preview.entries.slice(0, limit).map((e) => (
                 <Line
                   key={e.id}
-                  label={e.date + " · " + t[e.kind === "income" ? "income" : "expense"]}
+                  label={
+                    displayDate(e.date, language) +
+                    " · " +
+                    t[e.kind === "income" ? "income" : "expense"]
+                  }
                   hint={[
                     totals.activity.book.accounts.find((a) => "account" in e && a.id === e.account)
                       ?.name,
@@ -649,21 +927,54 @@ function Operation({
                   value={formatMoney(e.amount, e.currency, language)}
                 />
               ))}
+              {Math.max(preview.entries.length, preview.errors.length) > limit && (
+                <Action title={t.moreRows} run={() => more(limit + 20)} />
+              )}
               {!!preview.entries.length && !preview.errors.length && proceed(t.importSave)}
             </>
           )}
         </>
       ) : task === "attach" ? (
         <>
-          <Text style={ui.body}>{t.attachHelp}</Text>
-          {proceed(t.attachSave)}
+          {target && file ? (
+            <>
+              <Card>
+                <Line
+                  icon="lock"
+                  label={target.event.merchant || t[target.event.kind]}
+                  hint={displayDate(target.event.date, language) + " · " + target.account}
+                />
+                <Image
+                  resizeMode="contain"
+                  style={{ width: "100%", height: 210 }}
+                  source={{
+                    uri:
+                      "data:image/" +
+                      (file.bytes[0] === 137 ? "png" : "jpeg") +
+                      ";base64," +
+                      base64.encode(file.bytes),
+                  }}
+                />
+                <Text style={ui.body}>{t.attachHelp}</Text>
+              </Card>
+              {proceed(t.attachSave)}
+            </>
+          ) : (
+            <Text accessibilityRole="alert" style={styles.warn}>
+              {t.fileError}
+            </Text>
+          )}
         </>
       ) : (
         <>
-          <Text style={ui.heading}>
-            {totals.day.slice(0, 7)} · {currency}
-          </Text>
-          <Text style={ui.body}>{t.exportHelp}</Text>
+          <Card>
+            <Line
+              icon="calendar"
+              label={period(totals.day, language) + " · " + currency}
+              hint={task === "pdf" ? "PDF" : "Excel · XLSX"}
+            />
+            <Text style={ui.body}>{t.exportHelp}</Text>
+          </Card>
           {proceed(t.shareReport)}
         </>
       )}

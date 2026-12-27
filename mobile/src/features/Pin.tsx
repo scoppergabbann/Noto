@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { Icon } from "../ui/Art";
 import { Button } from "../ui/components";
 import { useDemo } from "../ui/session";
-import { color, font, space, ui } from "../ui/theme";
+import { color, font, space, ui, shadow, iconTone } from "../ui/theme";
 import { useAccess } from "../ui/access";
 import { Sheet } from "../ui/Sheet";
 
@@ -117,14 +117,21 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     alignSelf: "center",
-    borderRadius: 28,
-    backgroundColor: color.sand,
+    borderRadius: 20,
+    backgroundColor: iconTone.mint.surface,
   },
   center: { textAlign: "center" },
   dots: { justifyContent: "center", gap: space.page, paddingVertical: space.md },
   dot: { width: 17, height: 17, borderRadius: 10, borderWidth: 1.5, borderColor: color.coffee },
   filled: { backgroundColor: color.coffee },
-  key: { flex: 1, backgroundColor: color.sand, paddingVertical: 6 },
+  key: {
+    ...shadow,
+    flex: 1,
+    borderRadius: 16,
+    backgroundColor: color.paper,
+    minHeight: 54,
+    paddingVertical: 8,
+  },
   number: { fontFamily: font.number, color: color.ink, fontSize: 22 },
   warning: { ...ui.label, color: color.negative, textAlign: "center" },
 });

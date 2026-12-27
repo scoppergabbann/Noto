@@ -1,6 +1,6 @@
 import {
   calendarDay,
-  budgetCategories,
+  budgetCategories, customKey, budgetParent, type CustomCategories,
   type AccountType,
   check,
   key,
@@ -155,6 +155,10 @@ function decode(db: Database, owner: string, rows: Revision[]): Entry[] {
   return events;
 }
 
+function customLabels(db:Database,owner:string):CustomCategories|undefined{
+ const row=db.getAllSync<{data:string}>("SELECT data FROM profile_options WHERE owner=?",owner)[0];
+ return row?JSON.parse(row.data).custom:undefined;
+}
 export function syncBook(db: Database, owner: string) {
   check(owner.startsWith("fresh.") || owner.startsWith("guided."), "Local profile only");
   const rows = db.getAllSync<Revision & {recorded_at:string; source:string}>(
@@ -162,7 +166,8 @@ export function syncBook(db: Database, owner: string) {
   check(rows.every(r=>r.source==="local"), "Demo cannot sync");
   const {accounts,budgets}=readBook(db,owner);
   const events=decode(db,owner,rows);
-  return {accounts,budgets,history:rows.map((r,i)=>({
+  const custom=customLabels(db,owner);
+  return {accounts,budgets,...(custom?{custom}:{}),history:rows.map((r,i)=>({
     event:events[i], state:r.state, version:r.version, at:r.recorded_at
   }))};
 }
@@ -351,7 +356,7 @@ export class Ledger {
       }
       if (c.action === "budget") {
         check(
-          budgetCategories.some((k) => k === c.category) && money(c.limit) >= 0,
+          (budgetCategories.some((k) => k === c.category) || (customKey(c.category)&&budgetParent(c.category)&&customLabels(db,owner)?.[c.category])) && money(c.limit) >= 0,
           "Invalid limit",
         );
         calendarDay(c.month + "-01");
@@ -532,6 +537,7 @@ export class Ledger {
 }
 
 export function clearDemo(db: Database, owner: string) {
+  db.runSync("DELETE FROM ui_resume WHERE owner=?", owner);
   db.runSync("DELETE FROM sync_queue WHERE owner=?",owner);
   db.runSync("DELETE FROM profile_options WHERE owner=?", owner);
   db.runSync("DELETE FROM attachments WHERE owner=?", owner);

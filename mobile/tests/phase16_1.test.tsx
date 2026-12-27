@@ -279,7 +279,7 @@ describe("5-second cold-start Splash screen", () => {
 
     await act(() => jest.advanceTimersByTime(1000));
     expect(screen.getByTestId("splash-tagline").props.style.opacity).toBe(1);
-    expect(screen.getByText("Noto urip, noto finansial.")).toBeVisible();
+    expect(screen.getByText("Noto urip, noto financial.")).toBeVisible();
 
     await act(() => jest.advanceTimersByTime(1999));
     expect(onFinish).not.toHaveBeenCalled();

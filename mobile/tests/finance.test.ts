@@ -1,3 +1,4 @@
+import { periodReport } from "../src/data/period";
 import {
   summarize,
   installmentPlan,
@@ -457,6 +458,15 @@ it("traces the purchase, recognition and settlement to their own months", () => 
   expect(feb.cards[0].balance).toBe(11000000);
   expect(feb.forecast[1]).toEqual({ month: "2027-03", amount: 1000000 });
   expect(mar.netWorth).toBe(8000000);
+  for (const span of [3, 6] as const) {
+    const {report: combined, series} = periodReport(book, "2027-03", "2027-03-18", "IDR", span);
+    expect(series).toHaveLength(span);
+    expect(combined).toMatchObject({
+      actualSpending:12000000, monthlyExpense:2000000, cashOut:1000000, netWorth:mar.netWorth,
+      lines:[...jan.lines,...feb.lines,...mar.lines],
+    });
+    expect(combined.categories.monthlyExpense.reduce((a,c)=>a+c.amount,0)).toBe(2000000);
+  }
   expect(mar.lines[0].id).toBe("phone");
   const wrapped = annualInsights(book, "2027", "2027-03-18", "IDR");
   expect(wrapped).toMatchObject({

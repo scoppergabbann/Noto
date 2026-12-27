@@ -540,3 +540,217 @@ Typecheck dan lint mobile lulus. Jest 200/200, backend 8/8, typecheck dan tes we
 ### APK internal 17.4 untuk uji manual
 
 Build ARM64 dengan StagingAuth dan OnlinePrices berhasil. Hasil lokal dist/internal/Noto-Staging.apk berukuran 53.698.089 byte dengan SHA-256 F005B210968B32B4923BBC9ACCB1A7B94A7D44B1326DDBB9C0EF2B9803114247. Paket, versionCode 1 dan sertifikat debug sama dengan Noto-Internal-Prices.apk. Verifikasi tanda tangan, manifest, konfigurasi staging, penanda sinkronisasi dan checksum lulus. Belum diinstal, tanpa emulator atau ADB. Cadangkan data sebelum memperbarui dan uji dengan profil sintetis sesuai HANDOFF_17_3_4.md.
+
+## 17.6 · Konflik dua perangkat
+
+Milestone 17.4 sudah dikirim ke mobile-development pada 9092a3e. Pemilik melaporkan login, sinkronisasi, pemeriksaan data staging dan pemulihan setelah Clear Data berhasil. Backup historis 17.5 ditunda.
+
+17.6 menambahkan pratinjau dan pilihan nominal untuk konflik sederhana, konfirmasi penggabungan koreksi pada ID berbeda serta pembacaan ulang saat pengiriman bersamaan ditolak. Riwayat koreksi dipertahankan dan hanya versi terakhir yang berlaku. Konflik kompleks tetap ditahan. Lihat [skenario dan batasan](HANDOFF_17_6.md).
+
+Dari mobile, npm run typecheck dan npm run lint lulus. npm test lulus 206/206 termasuk 11 uji sinkronisasi. npm test di cloud lulus 8/8 dan baseline web terpisah 54/54. Tanpa migrasi server, build APK, ADB, emulator atau uji dua perangkat fisik. Komponen profil mengikuti tema dan komponen nominal terlindungi yang ada. Empat panduan UI eksternal tidak tersedia di checkout.
+
+## 17.5 dan 17.7 · Cadangan terenkripsi dan lampiran
+
+Cadangan manual, harian saat profil aktif, retensi mingguan, pratinjau dan pemulihan dengan PIN serta salinan pengaman. Lampiran yang cocok dapat dipulihkan terpisah tanpa mengganti transaksi. Default nonaktif. Pemulihan penuh berlaku lokal dan mematikan sinkronisasi serta cadangan otomatis. Kunci pemulihan diperlukan di perangkat baru.
+
+noto-vault v1 aktif di noto-staging. Gateway JWT aktif dan tes anonim mendapat 401. RLS storage.objects aktif tanpa kebijakan akses langsung saat pemeriksaan. Bucket privat dibuat saat permintaan Google terverifikasi pertama. Belum ada uji unggah atau pemulihan dengan akun nyata. Tanpa APK, emulator atau ADB.
+
+Typecheck, lint, Jest mobile 212/212, backend 11/11 dan baseline web terpisah 54/54 lulus. Uji sintetis meliputi PIN dan kunci salah, perubahan setelah pratinjau, pembatalan saat terkunci, kerusakan arsip, unggahan pengaman gagal, retensi serta dua pemilik. Panduan UI eksternal tidak tersedia di checkout. Lihat [langkah uji dan batasan](HANDOFF_17_5_7.md).
+
+## 17.8 · Keamanan dan privasi
+
+Pengujian regresi dan perbaikan mencakup pembatasan screenshot untuk menu cloud, siklus sesi dan token, logout bila SecureStore gagal, masa berlaku pratinjau 120 detik, pemberitahuan privasi dan pemeriksaan konfigurasi APK. Pemeriksaan metadata staging hanya baca. Tidak ada deploy atau perubahan server.
+
+Typecheck dan lint lulus. Jest mobile 216/216, backend 11/11, baseline web terpisah 54/54. Dua APK internal lama dengan label Noto lulus pemeriksaan statis. APK lama berlabel Noto Internal ditolak. Belum ada build 17.8, ADB, emulator atau uji perangkat. Lihat [laporan audit dan syarat uji](HANDOFF_17_8.md). Perubahan tampilan menggunakan komponen yang sudah ada karena panduan UI eksternal tidak tersedia di checkout.
+
+## Sesi PIN 15 menit setelah 17.8
+
+Kembali dari aplikasi lain sebelum 15 menit sejak verifikasi PIN terakhir memulihkan akses untuk profil yang sama. Perpindahan aplikasi tidak memperpanjang batas. Layar tetap disembunyikan dan pekerjaan cloud dihentikan ketika Noto ditinggalkan. Kunci saldo, logout, ganti profil, atau proses dihentikan membatalkan sesi. Konfirmasi tindakan sensitif tetap menggunakan PIN.
+
+Typecheck, lint dan Jest mobile 217/217 lulus. Uji sintetis mencakup 14:59, batas 15:00, jam mundur, pembukaan baru, penguncian manual, Google, pengingat dan hasil kamera yang terlambat. Coba di HP dengan berpindah aplikasi lalu kembali sebelum dan setelah batas waktu. Tanpa build APK, emulator, ADB atau push.
+
+## 18A · Warna dan jarak
+
+Tema bersama memakai latar #F7F7F5 untuk halaman utama, navigasi dan panel. Splash dan login tetap memakai gading. Jarak antarblok Page 20 dp, tepi halaman dan isi kartu standar 16 dp, jarak isi 12 dp, radius kartu 22 dp. Bayangan dibuat lebih lembut. Ukuran tombol dan logika transaksi tidak berubah. Acuan lokal DESIGN.md dan PHASE_18.md. Empat panduan eksternal anti-slop tidak ditemukan di repo.
+
+Typecheck, lint empat berkas UI, Jest index.test.tsx 57/57 lulus. Kontras 15 pasangan teks pada latar paper, canvas dan sand minimal 4,60:1. Web tidak diubah. Tanpa APK dan emulator. Di HP cek jarak antarkartu Beranda, Aktivitas, Dompet dan Analisis, terutama pada font besar dan layar pendek karena konten bisa memerlukan gulir tambahan. Ikon dan perilaku tombol + belum diubah pada tahap ini.
+
+## 18A.2 · Ikon, pintasan dan navigasi
+
+Ketuk +, tekan lama dan aksi aksesibilitas membuka pemilih transaksi. Ikon pintasan berlatar pastel, label menyesuaikan lebar dan skala font. Navigasi memakai warna aktif karamel dan tombol tengah bersudut membulat. Saat terkunci hanya pemasukan dan pengeluaran tersedia. Setelah membuka saldo IDR, Investasi menuju Saham IDX dan Emas yang sama dengan Dompet. Fitur portofolio lama tetap nonaktif.
+
+Typecheck, lint tujuh berkas dan Jest index.test.tsx 59/59 lulus. Uji mencakup akses terkunci, empat kombinasi lebar dan skala font, kedua pintasan investasi serta kembali ke tab asal. Tanpa build APK, emulator atau perubahan web. Saat uji HP nanti, periksa ikon, jarak label saat font besar serta TalkBack, lalu buka + dari Aktivitas dan tutup tanpa memilih untuk memastikan tab asal tetap aktif.
+
+
+## 18B–18D · Beranda, transaksi, Dompet dan investasi
+
+- 18B memperbarui kartu Beranda, indikator anggaran dan ikon Aktivitas. Keypad hanya angka, 000 dan hapus. Panel mengikuti kolom aktif. Form transaksi baru menyimpan isian per jenis selama pemilih tetap terbuka. Tinjauan menampilkan rincian dan total debit sebelum simpan.
+- 18C memisahkan rekening dan investasi, menonjolkan tagihan terdekat serta progres cicilan. Target tabungan tersimpan di preferensi lokal per profil dan mata uang. Mengubah target tidak membuat transaksi. Alokasi tetap mengikuti jurnal. Target tidak ikut sinkronisasi jurnal.
+- 18D menambah filter sekuritas pada ringkasan dan daftar saham. Detail emiten tetap menggabungkan semua sekuritas dengan rincian per sekuritas. Ada tab riwayat dan dividen. Emas memiliki tab koleksi, buyback per gram dan riwayat. Penjualan dimulai dari keping pilihan. Posisi gulir tiap tab investasi diingat selama panel aktif.
+
+TypeScript, ESLint dan 221 tes Jest dalam 19 suite lulus. Regresi mencakup tinjauan sebelum simpan, pergantian jenis, target Rp3 juta dengan alokasi Rp750 ribu dan saldo rekening tetap, dua sekuritas, dividen, harga emas dan penjualan. Acuan lokal Dark Espresso dipakai karena empat panduan eksternal tidak tersedia. Web tidak diubah. Tanpa APK, emulator atau akses layanan produksi.
+
+Uji HP berikutnya dengan font besar dan layar pendek. Cek visibilitas nominal dan catatan saat keyboard muncul, kembali dari tinjauan, perbandingan cicilan, kemudian buka detail saham dan emas dari daftar yang sudah digulir. Pemulihan draf terenkripsi sesudah pindah aplikasi atau proses Android berhenti belum tercakup.
+
+
+## 18E–18G · Analisis, profil dan pemulihan sesi
+
+- 18E menambahkan periode 1, 3 dan 6 bulan beserta rincian bulanan yang bisa diketuk. Hanya arus dan pengeluaran dijumlahkan. Kesehatan keuangan, kalender harian serta penyimpanan rekap memakai satu bulan. Anggaran menandai kategori mendekati batas atau melampaui batas. Kalender menyesuaikan lebar layar dan skala font.
+- 18F mengelompokkan Profil, memperbarui tampilan PIN dan layar masuk, menyamakan slogan “Noto urip, noto financial.” serta memperjelas status sinkronisasi dan akses lokal saat offline.
+- 18G menambahkan aksi pada Aktivitas kosong, tampilan pemuatan dan pesan galat, nominal dalam konfirmasi hapus, serta pemulihan tab, filter, gulir halaman utama dan sejumlah formulir. Draf yang sumbernya berubah versi tidak dapat menimpa transaksi baru.
+- Migrasi SQLite lokal menambah tabel ui_resume. Satu catatan terenkripsi per profil berisi kontrol terpilih dan versi edit. Catatan diambil sekali setelah akses sah, dihapus saat keluar atau penggantian data profil, tidak masuk antrean sinkronisasi atau cadangan. PIN, token, foto, OCR mentah dan pratinjau pemulihan tidak didaftarkan. Tidak ada perubahan Supabase. Hindari menurunkan versi APK setelah migrasi karena kode lama menolak versi basis data yang lebih baru.
+
+TypeScript, ESLint dan 223 tes Jest dari 19 suite lulus. Pengujian mencakup agregasi cicilan lintas bulan, kembali ke Dompet, draf pengeluaran dan emas, akses setelah pembuatan ulang objek aplikasi, logout dan pencatatan satu kali. Web tidak diubah. Acuan desain lokal dipakai karena empat panduan eksternal tidak tersedia. Tanpa APK, emulator, akses cloud langsung atau push.
+
+Uji HP berikutnya dengan pilihan 3 dan 6 bulan, font besar, keyboard serta perpindahan ke aplikasi bank. Coba kembali sebelum dan sesudah 15 menit, matikan proses setelah masuk latar belakang, periksa jumlah transaksi lalu pindah profil. Draf membutuhkan peristiwa latar belakang dan ruang penyimpanan. Konfirmasi destruktif, koreksi posisi investasi dan beberapa panel lanjutan tidak dipulihkan. Alur eksternal yang diprioritaskan dapat menggantikan draf aktif. Uji visual dan lifecycle Android nyata masih diperlukan.
+
+
+## 18H.1–18H.4 · Penyelarasan desain dan audit
+
+Aktivitas memakai dua kartu ringkasan, filter satu ketukan, pencarian dan kalender di header serta grup transaksi per hari. Analisis menampilkan arus bersih, tren per minggu atau bulan dan diagram pengeluaran yang bisa dipilih. Profil menampilkan identitas, status sinkronisasi, keamanan, dua kontrol privasi, bahasa dan mata uang. Opsi samarkan saldo hanya untuk kartu saldo Beranda setelah akses dibuka.
+
+Audit kode terhadap desain beserta perbedaan dan langkah uji HP ada di [HANDOFF_18H](docs/HANDOFF_18H.md). TypeScript, ESLint dan 224 tes Jest dalam 19 suite lulus. Uji meliputi pencarian dan transfer, pilihan grafik dan kategori, email tersamarkan, edit nama, sakelar terpisah dan penguncian PIN. Acuan lokal dipakai karena empat panduan desain eksternal tidak tersedia. Web, server dan perhitungan jurnal tidak diubah. Tanpa build APK, ADB atau emulator. Uji tampilan di perangkat belum dilakukan.
+
+## 18I · Tindak lanjut audit 18H
+
+Beranda menampilkan Saldo tersedia dan tombol untuk melihat Kekayaan Bersih. Ikon informasi membuka rincian, lalu Saldo Kas membuka daftar rekening. Empat pintasan tampil di versi internal yang mendukung Pindai. Input transaksi IDR berbahasa Indonesia menampilkan terbilang. Ornamen Beranda dan Saham memakai SVG dari desain lokal. Empat panduan desain eksternal tidak tersedia.
+
+Anggaran dan Kalender berbagi pilihan bulan dan mata uang. Ringkasan memakai kategori induk sekali saja. Kalender memakai pengaturan Jumat Berkah yang sama dengan Pengingat. Profil membuka Data saya dengan tab Sinkronisasi dan Cadangan bila kedua layanan tersedia dan akun terhubung. Selama pemulihan, tab dan tombol keluar Google disembunyikan.
+
+Tanggal beli, jual dan dividen IDX serta penjualan emas dapat dipilih sampai hari ini. Jurnal menolak penyisipan sebelum transaksi terakhir pada posisi sekuritas atau pembelian emas terkait, sebelum pembukaan rekening yang dipilih, atau melintasi pemecahan saham. Saldo awal dan koreksi tetap dicatat hari ini. Tanggal beli emas lama tetap terpisah dari tanggal jurnal.
+
+TypeScript, ESLint dan 235 tes Jest dalam 20 suite lulus. Cakupan meliputi saldo terkunci, pintasan Pindai, tanggal tersimpan, biaya dan laba penjualan, kalender serta akses cadangan. Web dan server tidak diubah. Tanpa APK, emulator, ADB, cloud langsung atau push.
+
+Uji manual berikutnya di HP dengan data sintetis. Coba font besar, keypad dan nominal panjang, kembali dari kamera, ganti bulan di kedua tab, lalu periksa izin pengingat Jumat. Bandingkan saldo dan riwayat setelah transaksi mundur. Pastikan tab Cadangan tidak dapat ditinggalkan saat kunci pemulihan ditampilkan melalui navigasi tab. Tampilan dan transisi perangkat belum diverifikasi.
+
+## 18I · Perbaikan kalender setelah uji HP
+
+Kalender Anggaran dan Aktivitas memakai baris tujuh kolom fleksibel tanpa lebar minimum atau gulir horizontal. TypeScript, ESLint dan 236 tes Jest lulus. Regresi dengan simulasi 320 dp dan skala font 2 memeriksa enam baris Mei 2027 serta pemilihan tanggal 30 dan 31. Tes komponen tidak mengukur hasil render Android. Pada APK berikutnya periksa tepi kanan dan baris terakhir di kedua layar. APK sebelumnya belum memuat perbaikan ini. Pengaturan kategori masih mengubah nama dan ikon kategori bawaan.
+
+## 18I.1 · Kategori pribadi
+
+Tambah kategori dari Profil dan kategori, transaksi pemasukan atau pengeluaran, dan Atur anggaran. Kategori pengeluaran mendukung satu tingkat subkategori. Nama, ikon dan warna dapat diubah. Arsip menyembunyikan pilihan tanpa mengubah ID pada riwayat. Batas induk mencakup pengeluaran anak satu kali. Label bawaan tetap preferensi lokal.
+
+Format jurnal membawa metadata custom opsional. Perubahan nama dan arsip memicu sinkronisasi meski tidak ada transaksi baru. Perbedaan kategori pada perubahan serentak menghentikan penggabungan otomatis. Validator noto-api telah diperbarui di checkout lokal. Sebelum menguji sinkronisasi di staging, deploy fungsi noto-api dan gunakan klien baru di semua perangkat. Versi lama tidak memahami field custom. Tidak ada deployment, build APK atau emulator pada sesi ini.
+
+TypeScript, lint, 239 tes mobile dan 11 tes cloud lokal lulus. Simulasi dua perangkat memeriksa kategori, batas, perubahan label dan arsip. Coba di HP dengan transaksi sintetis, ubah nama, periksa rincian, anggaran dan Analisis, lalu arsipkan dan pulihkan. Impor CSV masih memakai kode bawaan. Tampilan perangkat dan sinkronisasi staging belum diuji.
+
+## 18I.2 · Mesin insight keuangan
+
+Laporan periode menyediakan readSignals() untuk bulan terakhir yang dipilih, termasuk pada grafik 3 dan 6 bulan. Perhitungan lokal dijalankan ketika diminta. Hasil top berisi maksimal lima insight, all memuat seluruh hasil. Utamakan tunggakan, kekurangan cadangan, jatuh tempo dalam tujuh hari, pelanggaran anggaran dan arus kas negatif. ID sumber disediakan untuk penelusuran setelah akses dibuka. Nama rekening, merchant dan catatan bebas tidak disalin ke hasil.
+
+Bulan berjalan dibandingkan hingga hari yang sama atau hari terakhir bulan yang lebih pendek. Dua bulan selesai dibandingkan penuh. Perbandingan ditahan jika riwayat tidak mencakup awal bulan sebelumnya. Transaksi kecil memakai nominal bersih di bawah Rp25.000. Proyeksi linier baru tersedia setelah tujuh hari dengan riwayat dari awal bulan. Jumat Berkah menghitung Jumat unik dengan tag infak atau infaq. Perubahan nilai investasi dipisah dari hasil penjualan dan dividen. Fitur portofolio tetap mengikuti portfolioEnabled() yang saat ini nonaktif.
+
+TypeScript, ESLint dan 248 tes Jest dalam 21 suite lulus. Jalankan npm test -- --runTestsByPath tests/monthlySignals.test.ts untuk sembilan skenario sintetis termasuk refund, cicilan dan tahun kabisat. Belum ada tampilan baru atau skor. Uji perangkat setelah 18I.4 dengan mengganti bulan dan mata uang, membuka rincian serta mengunci aplikasi. Tanpa build APK, emulator, cloud langsung atau push.
+
+## 18I.3 · Skor kesehatan keuangan
+
+readHealth() menghitung skor bulan terpilih secara lokal pada saat diminta. Periode grafik 3 dan 6 bulan tetap memakai bulan terakhir. Skor dan selisih dikembalikan tanpa mengubah jurnal. Aturan awal versi 1 adalah asumsi produk yang dapat disesuaikan di src/data/healthScore.ts.
+
+- Tabungan 25 poin, naik linier hingga rasio 20%. Anggaran 20 poin berdasarkan proporsi beban kategori positif di dalam batas. Terapkan batas anak lalu induk sekali.
+- Cicilan 20 poin, turun linier menuju nol saat pembayaran ditambah sisa jatuh tempo bulan ini mencapai 50% pemasukan. Tunggakan memberi nol pada komponen ini dan memprioritaskan status Perlu perhatian.
+- Dana darurat 20 poin untuk alokasi setara tiga bulan beban. Bulan berjalan memakai beban bulan lengkap sebelumnya. Arus kas 15 poin jika tidak negatif dan turun linier hingga nol saat defisit setara pemasukan.
+- Poin dibulatkan per komponen. Sehat mulai 80, Cukup mulai 60, selebihnya Perlu perhatian. Skor sementara mulai tanggal 7 dengan riwayat dari awal bulan, pemasukan dan beban positif, batas anggaran positif serta acuan beban lengkap. Alasan kekurangan data dikembalikan bila skor belum tersedia. Perbandingan hanya untuk dua bulan penuh atau tanggal setara pada dua periode parsial.
+
+TypeScript, lint dan 254 tes Jest dari 22 suite lulus. Enam skenario di tests/healthScore.test.ts mencakup batas, perbandingan, isolasi mata uang, dana darurat, subkategori dan cicilan parsial. Saat 18I.4 tersedia, uji kondisi data kosong, tunggakan, dan pergantian bulan. Hasil bergantung pada kelengkapan pencatatan. Belum ada UI skor, build APK, emulator atau akses cloud.
+
+## 18I.4 · Kartu bulanan di Analisis
+
+Bagian bawah Analisis menampilkan bulan terpilih, skor kesehatan dan rincian lima komponen, atau alasan data belum cukup. Grafik 3 dan 6 bulan memakai bulan terakhir untuk kedua kartu. Lima insight prioritas bisa diperluas. Ketuk baris untuk melihat nominal asli catatan terkait, membuka transaksi yang tersedia dan mengakses anggaran bulan yang sesuai. Angka sumber bisa berbeda dari nilai insight setelah refund, pembagian kategori dan cicilan. Pilihan sembunyikan saldo menutup seluruh kartu. Portofolio tetap mengikuti pengaturan fitur.
+
+TypeScript, ESLint dan 256 tes Jest dalam 22 suite lulus. Uji mencakup skor demo 71, perluasan daftar, buka transaksi dan anggaran, ganti periode, mata uang, sembunyikan saldo dan kunci PIN. Simulasi komponen Indonesia pada 320 dp dengan font 200% belum membuktikan tampilan fisik. Saat uji HP periksa teks panjang, gulir, tombol kembali dan transisi. Belum build APK, menjalankan emulator, mengakses cloud atau push.
+
+## 18I.5 · Integrasi dan APK staging
+
+APK ARM64 dist/internal/Noto-Staging.apk dengan StagingAuth dan OnlinePrices berhasil dibuat. Ukuran 53.824.993 byte. SHA-256 E6B1FAC80CC1CE989970654D86754F97DAF667A9799055323A38475B8E07D5CD. Paket com.scoppergabbann.noto.internal, versionCode 1 dan sertifikat sama dengan APK sebelumnya yang disalin ke dist/internal/previous-E9FA2451D51991C2409D0190748683F8B8E9D4F76737D101B5448061B03F2FD8. Manifest, signature, library, checksum, penanda kalender, kategori, kartu skor dan rincian insight lulus pemeriksaan.
+
+noto-api versi 2 aktif pada noto-staging dengan verifikasi JWT. SHA-256 hasil unduh cocok dengan bundle lokal B01F6F4E36C46EF8B0969FF1567D465501505120DC9C8CA7B154496929728319. Permintaan tanpa login mendapat HTTP 401. Fungsi noto-vault, skema dan RLS tidak diubah. TypeScript, lint, 256 tes mobile dan 12 tes cloud lokal lulus, termasuk kompatibilitas jurnal lama dan validasi kategori pada API. Tanpa emulator, instalasi atau push Git.
+
+Uji manual memakai profil sintetis. Cadangkan data dahulu dan perbarui semua perangkat sebelum sinkronisasi kategori. Pastikan PIN dan data lama tetap tersedia, cek kalender Mei 2027, buat dan ubah kategori, uji sinkronisasi Google, lihat skor dan rincian transaksi, lalu sembunyikan saldo. Belum menguji sesi Google atau sinkronisasi terautentikasi pada perangkat.
+
+## Analisis · Revisi setelah uji HP 18I.5
+
+Skor dan insight mengikuti ringkasan kas sebelum grafik. Syarat skor, rincian kas, transaksi dan rumus dibuka saat diperlukan. Rincian kas menyembunyikan pos nol. Diagram menampilkan tiga kategori pertama dengan nominal dan persentase bila sesuai, lalu pilihan untuk membuka sisanya. Pilih kategori untuk membuka transaksi terkait. Aset dan kewajiban tetap dapat dibuka. Peringatan lama yang mengulang insight dihapus dari rekap. Tidak ada perubahan rumus atau jurnal.
+
+Kategori terpilih di luar tiga besar tetap terlihat saat daftar diringkas. TypeScript, lint dan 257 tes Jest dalam 22 suite lulus. Uji HP berikutnya dengan font besar, saldo tersamarkan, skor belum tersedia, rincian kas, kategori lebih dari tiga dan kalender. Tanpa build APK atau emulator. APK 18I.5 sebelumnya belum memuat revisi ini.
+
+### Profil dan masuk Google
+
+Pembaruan sesi latar belakang tidak lagi membuka Data Saya. Pada konfigurasi Google, pengguna baru memilih Google atau demo. Pemilih Google mendahului PIN baru. Identitas sementara dibatalkan setelah dua menit dan penautan tetap perlu konfirmasi. Profil tersimpan tetap dapat dibuka dengan PIN. Mode tanpa provider tetap lokal.
+
+TypeScript, lint dan 258 tes Jest di 22 suite lulus. Tanpa APK, emulator atau Google asli. Uji HP berikutnya dengan membuka Profil saat sesi diperbarui, membatalkan pemilih Google, kembali dari pemilih, mengonfirmasi PIN dan mencoba demo serta profil lama.
+
+### Audit navigasi sebelum APK
+
+Tinjauan kode tab Beranda, Aktivitas, Dompet, Analisis, portofolio dan Profil. Kategori, berkas dan pengingat memakai Sheet inline Android seperti Profil. Saat kembali ke sesi yang sama, Profil memulihkan halaman utama, bahasa atau keamanan. Penautan, arsip dan edit identitas tidak dipulihkan dari snapshot. Analisis mempertahankan pilihan periode, daftar kategori, skor, daftar insight dan prakiraan yang terbuka.
+
+TypeScript, lint dan 258 tes dalam 22 suite lulus termasuk kembali ke Bahasa & mata uang dan kunci manual. Tanpa build atau emulator. Di HP periksa transisi saat sesi Google diperbarui, tombol kembali dari kategori/berkas/pengingat, serta kembali dari aplikasi lain ke Profil dan Analisis. Kelancaran visual belum diukur.
+
+### Pengingat pencatatan dan sinkronisasi
+
+Profil → Pengingat → Notifikasi. Dua sakelar per profil pribadi, aktif secara default dengan izin Android. Setelah lima hari penuh tanpa pencatatan pemasukan/pengeluaran atau tanpa sinkronisasi berhasil (jika sinkronisasi aktif), jadwalkan pukul 19.00 WIB setiap hari dalam jendela 31 hari. Gabungkan saat bersamaan. Ketuk untuk membuka pilihan tambah atau Profil melalui gerbang PIN. Demo dikecualikan. Akses cepat terkunci memperbarui jadwal pencatatan tanpa membaca saldo. Tidak ada panggilan penjaga server atau jaminan proyek Supabase tidak dijeda.
+
+TypeScript dan lint lulus, 262 tes Jest dalam 22 suite lulus termasuk batas waktu, pembatalan, tujuan ketukan, akses cepat dan persistensi sakelar. Tanpa APK atau emulator. Di HP periksa izin, ketepatan pengiriman Android, ketukan saat terkunci dan jadwal ulang setelah pencatatan atau sinkronisasi berhasil.
+
+### 18J.0 · Espresso Dinamis
+
+Hanya navigasi bawah. Kapsul espresso, tab aktif dengan label dan tombol tambah bulat. Pada ruang sempit atau teks besar, tetap ada ikon, penanda aktif dan label pembaca layar. Hormati pengurangan gerakan. TypeScript dan lint lulus, 263 tes dalam 22 suite lulus. Tanpa APK atau emulator. Uji HP berikutnya dengan berpindah cepat antar tab, memperbesar teks, mengetuk dan menahan tombol tambah.
+
+### 18J.1 · Profil, bahasa dan keamanan
+
+Kartu identitas espresso dan kelompok akun, preferensi, privasi serta sesi. Pilihan bahasa dan mata uang terpisah, contoh nominal dinamis. Halaman Keamanan menyediakan kunci langsung dan penyamaran saldo. Sakelar penyamaran tersedia di luar mode pengembangan. Izin screenshot tetap khusus pengembangan. Profil terkunci tidak menampilkan identitas.
+
+TypeScript, lint dan 264 tes dalam 22 suite lulus. Tes baru mencakup contoh USD, jurnal tetap sama, penyamaran dan kunci manual. Tanpa build APK atau emulator. Di HP periksa teks besar, bahasa, pergantian akun dan status terkunci. Pengujian visual dan sakelar pada build rilis belum dilakukan.
+
+### 18J.2 · Kategori dan templat
+
+Profil → Kategori & templat. Nama tampilan dikelola dari kartu identitas Profil. Kelompok pemasukan dan pengeluaran dengan anak di bawah induk, ikon dan warna dengan pratinjau, serta konfirmasi hapus templat di halaman pengelolaan. ID kategori dan jurnal tetap. Uji HP berikutnya dengan nama panjang, teks besar, arsip induk, pemulihan anak dan batal hapus templat.
+
+TypeScript dan lint lulus. 266 tes Jest dalam 22 suite lulus termasuk persistensi ikon dan warna, subkategori, anggaran dan penghapusan templat tanpa menghapus transaksi. Tanpa APK atau emulator.
+
+### 18J.3 · Pengingat dan transaksi berulang
+
+Pisahkan notifikasi keuangan dan rekap, ringkas status jadwal aktif dan lipat jadwal yang dibatalkan. Formulir bertahap dalam satu layar dengan kategori pribadi, subkategori dan validasi sebelum konfirmasi otomatis. Draf dapat kembali dalam sesi yang sama. Persetujuan otomatis dan pembatalan tidak ikut dipulihkan. Tampilan bersama Jumat Berkah juga digunakan dalam anggaran.
+
+TypeScript, lint dan 267 tes Jest dalam 22 suite lulus, termasuk pemulihan draf tanpa persetujuan otomatis. Tanpa build APK atau emulator. Uji HP berikutnya dengan izin Android, jadwal jatuh tempo, teks besar dan kembali dari aplikasi lain.
+
+### 18J.4 · Berkas dan laporan
+
+Kartu laporan bulanan dengan periode dan mata uang, pemetaan kolom CSV/XLSX per isian, pratinjau bertahap dan hitungan duplikat. Pencarian transaksi, pratinjau lampiran sebelum PIN dan daftar gambar tersimpan dapat dilipat. Detail teknis penyimpanan lokal dipindah ke detail keamanan. Validasi dan penulisan jurnal tetap melalui layanan yang sama.
+
+TypeScript dan lint lulus. 271 tes Jest dalam 22 suite lulus termasuk pemetaan ganda, pratinjau CSV tanpa perubahan jurnal, PIN sebelum ekspor PDF/Excel dan pembatalan pratinjau lampiran. Tanpa APK atau emulator. Uji HP dengan pemilih file Android, gambar nyata, impor file uji dan pembagian laporan. Pengiriman dan kualitas tampilan berkas di perangkat belum diverifikasi.
+
+### 18J.5 · Google, sinkronisasi dan cadangan cloud
+
+Ringkasan akun Google terpisah dari tab sinkronisasi dan cadangan. Status, waktu WIB dan jumlah perubahan lokal/cloud lebih mudah dibaca. Riwayat cadangan diurutkan terbaru dahulu, lima per tampilan awal. Konfirmasi PIN menjelaskan operasi yang dipilih dan memperingatkan penggantian profil lokal. Tidak ada perubahan API atau skema data.
+
+TypeScript, lint dan 271 tes Jest dalam 22 suite lulus. Skenario simulasi Google diperluas untuk urutan arsip, tampilkan lagi, pemulihan profil dan lampiran serta pembatalan tanpa restore. Tanpa build APK, emulator, Google atau Supabase asli. Uji HP berikutnya dengan akun uji, mode offline, teks besar, tampilan PIN dan riwayat cadangan.
+
+### 18J.6 · Rekening, alokasi, anggaran dan target
+
+Formulir Dompet memakai halaman inline dan kelompok isian. Ringkasan saldo bebas dan anggaran menggunakan kartu espresso, rincian saldo bisa dibuka, dan target menampilkan kekurangan serta konfirmasi hapus. Draf rekening, alokasi dan target ikut pemulihan sesi. Sumber alokasi dicocokkan berdasarkan tujuan, jenis dana dan rekening. Konfirmasi arsip dan hapus tidak dipulihkan.
+
+TypeScript, lint dan 272 tes Jest dalam 22 suite lulus, termasuk tiga draf saat berpindah aplikasi serta pembatalan dan penghapusan target tanpa mengubah alokasi. Tanpa APK atau emulator. Uji HP berikutnya dengan nominal panjang, keyboard, peralihan aplikasi dan kalender anggaran.
+
+### 18J.7 · Utang, cicilan dan proyeksi
+
+Detail utang dan kartu, riwayat dan jadwal bertahap, formulir serta tinjauan pembayaran dalam layar inline. Pratinjau menonjolkan kas keluar dan sisa pokok. Rincian sebelum dan sesudah bisa diperluas. Proyeksi menampilkan tunggakan secara terpisah dan memulihkan bulan pilihan dalam sesi aktif. Tanpa perubahan mesin keuangan.
+
+TypeScript dan lint lulus. 274 tes Jest dalam 22 suite lulus termasuk pemisahan pokok, bunga, biaya dan pemulihan bulan proyeksi. Tanpa build APK atau emulator. Uji HP berikutnya dengan font besar, grafik 12 bulan dan keyboard formulir cicilan.
+
+### 18J.8 — Detail transaksi, scan bukti, dan formulir
+- Kelompokkan detail, tindakan, dan riwayat dalam kartu. Ringkasan sebelum simpan dan tinjauan scan menonjolkan nominal. Pertahankan modal tambah untuk tombol kembali dan pengaturan minim animasi.
+- Blokir konfirmasi scan saat masukan rupiah ditolak agar nominal sebelumnya tidak tersimpan. Tes mencakup koreksi nominal.
+- Typecheck dan lint lulus. Jest 275 tes lulus dalam 22 suite. Tanpa build APK atau emulator.
+- Uji manual berikutnya mencakup keyboard dan tombol kembali, scan BCA VA dan pilihan rekening, serta detail, edit dan hapus di layar kecil.
+
+### 18J.9 — Dialog, status kosong dan pemuatan
+- Status ringkas berikon untuk Beranda, Aktivitas, Analisis, kredit dan pengaturan. Indikator pemuatan untuk penyegaran dan proses berkas. Peringatan hapus transaksi dan reset demo lebih menonjol.
+- Audit kode lokal mempertahankan dialog sistem sinkronisasi, navigasi Espresso dinamis dan pengamanan PIN. Panduan eksternal anti-slop tidak digunakan.
+- Typecheck dan lint lulus, 276 tes lulus dalam 22 suite termasuk aksesibilitas pemuatan ke data kosong.
+- Tanpa APK atau emulator. Cek manual berikutnya dengan font besar, TalkBack, periode kosong, refresh, dan batalkan dialog hapus/reset.
+
+### Koreksi 18J.9 — Navigasi dan Analisis
+- Lebar tab aktif langsung mengikuti pilihan tanpa animasi lebar. Kas masuk dan keluar berdampingan dengan nominal yang menyesuaikan ruang.
+- Typecheck, lint dan 276 tes lulus. Regresi perpindahan tab dan dua kolom diuji pada lebar 360 dp dan skala font 1,1.
+- Belum build atau uji perangkat. Cek perpindahan cepat Dompet–Analisis dan keterbacaan nominal panjang dengan font besar.

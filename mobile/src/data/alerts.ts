@@ -17,14 +17,47 @@ export type Delivery =
   | "alertsReady"
   | "alertsUnavailable"
   | "alertsEmpty";
+export type IdleNotice = { date: number; kind: "recording" | "syncing" | "both" };
+export type AlertTarget = "chooser" | "profile" | "reminders";
+
+export function lastRecording(
+  history: ReadonlyMap<string, readonly { kind: string; state: string; recordedAt: string }[]>,
+) {
+  let latest = 0;
+  for (const changes of history.values()) {
+    const item = changes.at(-1);
+    if (item?.state !== "posted" || (item.kind !== "income" && item.kind !== "expense")) continue;
+    const at = Date.parse(item.recordedAt);
+    if (Number.isFinite(at)) latest = Math.max(latest, at);
+  }
+  return latest;
+}
+
+export function inactivityPlan(now: number, recording?: number, syncing?: number) {
+  const day = 86400000;
+  const evening = Date.parse(bookingDay(new Date(now).toISOString()) + "T19:00:00+07:00");
+  const result: IdleNotice[] = [];
+  for (let i = 0; i < 31; i++) {
+    const date = evening + i * day;
+    if (date <= now) continue;
+    const entry = recording !== undefined && date >= recording + 5 * day;
+    const sync = syncing !== undefined && date >= syncing + 5 * day;
+    if (entry || sync)
+      result.push({ date, kind: entry && sync ? "both" : entry ? "recording" : "syncing" });
+  }
+  return result;
+}
+
 export interface LocalAlerts {
+  recordedWhileLocked?: () => Promise<Delivery>;
   sync: (
     times: number[] | null,
     language: "id" | "en",
     ask?: boolean,
     jumatTimes?: number[] | null,
+    idle?: IdleNotice[],
   ) => Promise<Delivery>;
-  listen: (open: () => void) => () => void;
+  listen: (open: (target?: AlertTarget) => void) => () => void;
 }
 export function alertFacts(book: Book, day: string, currency: Currency, enabled: Topic[]) {
   const periods = (

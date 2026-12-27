@@ -1,3 +1,4 @@
+import { keysFor } from "./CustomCategory";
 import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { calendarDay, type Currency } from "../../../shared/finance";
@@ -13,32 +14,40 @@ import { useDemo } from "../ui/session";
 import { useAccess } from "../ui/access";
 import { Sheet } from "../ui/Sheet";
 import { Icon } from "../ui/Art";
-import { Button } from "../ui/components";
+import { Button, Card } from "../ui/components";
 import { color, ui } from "../ui/theme";
 import { formatMoney } from "../ui/copy";
 import { Action, Choice, Field, Line, styles, type Totals } from "./WalletParts";
 
-export function ReceiptPanel({ totals, initial }: { totals: Totals; initial: Result | null }) {
+export function ReceiptPanel({
+  totals,
+  initial,
+  fromHome,
+}: {
+  totals: Totals;
+  initial: Result | null;
+  fromHome?: boolean;
+}) {
   const { t, show } = useDemo();
   const { scan, capture } = useAccess();
   const [result, setResult] = useState(initial);
-  const back = () => show("expense");
+  const back = () => show(fromHome ? null : "expense");
   if (capture.enabled || capture.pending)
     return (
-      <Sheet title={t.scanReceipt} onBack={back}>
+      <Sheet inline full title={t.scanReceipt} onBack={back}>
         <Text style={ui.body}>{t.noAccess}</Text>
-        <Action title={t.receiptManual} run={back} />
+        <Action title={t.receiptManual} run={() => show("expense")} />
       </Sheet>
     );
   if (result && typeof result === "object") {
     return (
-      <Sheet full title={t.receiptReview} onBack={() => setResult(null)}>
+      <Sheet inline full title={t.receiptReview} onBack={() => setResult(null)}>
         <Review receipt={result} totals={totals} retry={() => setResult(null)} />
       </Sheet>
     );
   }
   return (
-    <Sheet title={t.scanReceipt} onBack={back}>
+    <Sheet inline full title={t.scanReceipt} onBack={back}>
       {result && (
         <Text accessibilityRole="alert" style={[ui.body, { color: color.negative }]}>
           {result === "failed"
@@ -55,10 +64,10 @@ export function ReceiptPanel({ totals, initial }: { totals: Totals; initial: Res
         </Text>
       </View>
       {scan && (
-        <>
+        <Card compact>
           <Line label={t.receiptPhoto} icon="camera" onPress={() => scan("camera")} />
           <Line label={t.receiptFile} icon="gallery" onPress={() => scan("gallery")} />
-        </>
+        </Card>
       )}
       <Action
         title={t.receiptSample}
@@ -92,7 +101,7 @@ export function ReceiptPanel({ totals, initial }: { totals: Totals; initial: Res
           );
         }}
       />
-      <Action title={t.receiptManual} run={back} />
+      <Action title={t.receiptManual} run={() => show("expense")} />
     </Sheet>
   );
 }
@@ -121,7 +130,8 @@ function Review({
         ? String(receipt.amount)
         : Math.trunc(receipt.amount / 100) + "." + String(receipt.amount % 100).padStart(2, "0"),
   );
-  const amount = asAmount(text, currency);
+  const [invalidAmount, setInvalidAmount] = useState(false);
+  const amount = invalidAmount ? undefined : asAmount(text, currency);
   const accounts = totals.activity.book.accounts.filter(
     (a) => a.currency === currency && !a.archived && a.type !== "asset",
   );
@@ -129,7 +139,10 @@ function Review({
   const account =
     accounts.find((a) => a.id === selected)?.id ??
     (receipt.virtualAccount ? undefined : accounts[0]?.id);
-  const choices = categories.expense.filter((c) => !totals.settings.labels[c]?.archived);
+  const choices = [
+    ...categories.expense.filter((c) => !totals.settings.labels[c]?.archived),
+    ...keysFor(totals.settings.custom, "expense"),
+  ];
   const [category, select] = useState(
     choices.includes(receipt.category) ? receipt.category : "other",
   );
@@ -168,74 +181,84 @@ function Review({
   }
   return (
     <>
+      <View style={{ backgroundColor: color.coffee, borderRadius: 18, padding: 18, gap: 6 }}>
+        <Text style={[ui.label, { color: color.cream }]}>{merchant.trim() || t.merchant}</Text>
+        <Text style={[ui.amount, { color: color.cream }]}>
+          {amount ? formatMoney(amount, currency, language) : "—"}
+        </Text>
+      </View>
       <Text style={ui.body}>
         {!receipt.date || !receipt.amount || !receipt.merchant
           ? t.receiptIncomplete
           : t.receiptDraft}
       </Text>
       {receipt.virtualAccount && <Text style={ui.label}>{t.receiptVa}</Text>}
-      <Field label={t.merchant} value={merchant} set={setMerchant} />
-      <Field
-        temporal="date"
-        label={t.receiptDate}
-        value={date}
-        set={(v) => {
-          setDate(v);
-          fail("");
-        }}
-        maxLength={10}
-      />
-      {receipt.virtualAccount && (
+      <Card compact>
+        <Field label={t.merchant} value={merchant} set={setMerchant} />
         <Field
-          temporal="time"
-          label={t.time + " (HH:mm)"}
-          value={time}
+          temporal="date"
+          label={t.receiptDate}
+          value={date}
           set={(v) => {
-            setTime(v);
+            setDate(v);
             fail("");
           }}
-          maxLength={5}
+          maxLength={10}
         />
-      )}
-      <Choice
-        options={[
-          ["IDR", "IDR"],
-          ["USD", "USD"],
-        ]}
-        value={currency}
-        select={(v) => {
-          if (v !== currency) {
-            setCurrency(v as Currency);
-            setText("");
-            choose("");
-          }
-        }}
-      />
-      <Field
-        label={t.amount + " · " + currency}
-        value={text}
-        set={setText}
-        formatIdr={currency === "IDR"}
-        decimal={currency !== "IDR"}
-        maxLength={currency === "IDR" ? 15 : 16}
-      />
-      {amount ? (
-        <Text style={ui.amount}>{formatMoney(amount, currency, language)}</Text>
-      ) : (
-        !!text && <Text style={ui.body}>{t.invalidAmount}</Text>
-      )}
-      <Choice
-        label={t.category}
-        options={choices.map((k) => [k, t[k]])}
-        value={category}
-        select={(v) => select(v as Receipt["category"])}
-      />
-      <Choice
-        label={t.account}
-        options={accounts.map((a) => [a.id, a.name])}
-        value={account ?? ""}
-        select={choose}
-      />
+        {receipt.virtualAccount && (
+          <Field
+            temporal="time"
+            label={t.time + " (HH:mm)"}
+            value={time}
+            set={(v) => {
+              setTime(v);
+              fail("");
+            }}
+            maxLength={5}
+          />
+        )}
+      </Card>
+      <Card compact>
+        <Choice
+          options={[
+            ["IDR", "IDR"],
+            ["USD", "USD"],
+          ]}
+          value={currency}
+          select={(v) => {
+            if (v !== currency) {
+              setCurrency(v as Currency);
+              setInvalidAmount(false);
+              setText("");
+              choose("");
+            }
+          }}
+        />
+        <Field
+          label={t.amount + " · " + currency}
+          value={text}
+          set={setText}
+          onRejectedChange={setInvalidAmount}
+          formatIdr={currency === "IDR"}
+          decimal={currency !== "IDR"}
+          maxLength={currency === "IDR" ? 15 : 16}
+        />
+        {!amount && !invalidAmount && !!text && <Text style={ui.body}>{t.invalidAmount}</Text>}
+      </Card>
+      <Card compact>
+        <Choice
+          label={t.category}
+          options={choices.map((k) => [k, t[k]])}
+          value={category}
+          select={(v) => select(v as Receipt["category"])}
+        />
+        <Choice
+          label={t.account}
+          options={accounts.map((a) => [a.id, a.name])}
+          value={account ?? ""}
+          select={choose}
+        />
+      </Card>
       {(duplicate || error || !accounts.length) && (
         <Text accessibilityRole="alert" style={[ui.body, { color: color.negative }]}>
           {duplicate ? t.receiptDuplicate : error || t.badAccount}

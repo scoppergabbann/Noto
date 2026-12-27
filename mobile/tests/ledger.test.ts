@@ -210,8 +210,55 @@ function device() {
     advance: () => {
       now += 61_000;
     },
+    elapse: (ms:number) => { now+=ms; },
   };
 }
+
+it("requires a new PIN grant to recover a local draft after restart and purges it on logout", () => {
+  const {load} = device();
+  const app = load(), pin="163829";
+  app.enroll("fresh",app.challenge(pin),pin);
+  const before=app.summary().activity.book;
+  app.saveResume("synthetic-only");
+  app.suspend();
+  const restarted=load();
+  expect(()=>restarted.takeResume()).toThrow("Locked");
+  expect(restarted.unlock(pin)).toBe(true);
+  expect(restarted.takeResume()).toBe("synthetic-only");
+  expect(restarted.takeResume()).toBeNull();
+  expect(restarted.summary().activity.book).toEqual(before);
+  restarted.saveResume("discard-on-logout");
+  restarted.logout();
+  restarted.select("fresh");
+  expect(restarted.unlock(pin)).toBe(true);
+  expect(restarted.takeResume()).toBeNull();
+});
+
+it("resumes only the same in-memory profile for 15 minutes from PIN, without sliding the deadline",()=>{
+  const {load,elapse}=device();
+  const app=load(),pin="163829";
+  app.enroll("fresh",app.challenge(pin),pin);
+  app.suspend();
+  expect(()=>app.summary()).toThrow("Locked");
+  expect(load().resumeSession()).toBe(false);
+  elapse(14*60_000);
+  expect(app.resumeSession()).toBe(true);
+  app.suspend();app.suspend();
+  elapse(59_999);
+  expect(app.resumeSession()).toBe(true);
+  app.suspend();elapse(1);
+  expect(app.resumeSession()).toBe(false);
+  expect(()=>app.summary()).toThrow("Locked");
+  expect(app.unlock(pin)).toBe(true);
+  elapse(1000);app.suspend();elapse(-500);
+  expect(app.resumeSession()).toBe(false);
+  expect(app.unlock(pin)).toBe(true);
+  app.lock();app.suspend();
+  expect(app.resumeSession()).toBe(false);
+  expect(app.unlock(pin)).toBe(true);
+  app.suspend();app.logout();app.select("fresh");
+  expect(app.resumeSession()).toBe(false);
+});
 
 it("keeps RDN cash, non-cash assets, dated reconciliation and archives separate", () => {
   const { load } = device();

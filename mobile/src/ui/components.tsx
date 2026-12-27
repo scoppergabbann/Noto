@@ -1,5 +1,7 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useResume } from "./resume";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
+  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -53,12 +55,16 @@ export function Brand() {
 }
 
 export function Page({
+  pageKey = "home",
+  profileButton = true,
   title,
   actions,
   children,
   onRefresh,
   refreshing = false,
 }: {
+  pageKey?: string;
+  profileButton?: boolean;
   title?: string;
   actions?: ReactNode;
   children: ReactNode;
@@ -67,10 +73,25 @@ export function Page({
 }) {
   const { t, show } = useDemo();
   const { width, fontScale } = useWindowDimensions();
+  const { totals } = useAccess();
+  const y = useRef(0);
+  const initial = useResume("scroll." + pageKey, () => y.current);
+  const restored = useRef(false);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const wrapHeader = !!actions && width / fontScale < 245;
   return (
     <SafeAreaView edges={["left", "top", "right"]} style={styles.screen}>
       <ScrollView
+        ref={scroll}
+        onContentSizeChange={() => {
+          if (!restored.current && initial)
+            scroll.current?.scrollTo({ y: initial, animated: false });
+          restored.current = true;
+        }}
+        onScroll={(event) => {
+          y.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
         contentContainerStyle={styles.page}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -97,14 +118,16 @@ export function Page({
               disabled={refreshing}
               onPress={onRefresh}
             >
-              <Icon name="refresh" tint={color.coffee} size={21} />
+              {refreshing ? <ActivityIndicator color={color.coffee} /> : <Icon name="refresh" tint={color.coffee} size={21} />}
             </Button>
           )}
-          <Button accessibilityLabel={t.profile} onPress={() => show("profile")}>
-            <View style={styles.avatar}>
-              <Text style={ui.heading}>N</Text>
-            </View>
-          </Button>
+          {profileButton && (
+            <Button accessibilityLabel={t.profile} onPress={() => show("profile")}>
+              <View style={styles.avatar}>
+                <Text style={ui.heading}>{Array.from(totals?.settings.name?.trim() || "N")[0].toUpperCase()}</Text>
+              </View>
+            </Button>
+          )}
         </View>
         {children}
       </ScrollView>
@@ -174,6 +197,31 @@ export function ProtectedAmount({
   );
 }
 
+export function StatusRow({ icon = "info", text, busy = false, warning = false }: {
+  icon?: SymbolName;
+  text: string;
+  busy?: boolean;
+  warning?: boolean;
+}) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={text}
+      accessibilityRole={busy ? "progressbar" : "text"}
+      accessibilityState={{ busy }}
+      accessibilityLiveRegion={busy ? "polite" : "none"}
+      style={[ui.row, { paddingVertical: space.sm }]}
+    >
+      <View style={styles.statusIcon}>
+        {busy ? <ActivityIndicator color={color.coffee} /> : (
+          <Icon name={icon} size={19} tint={warning ? color.negative : color.action} />
+        )}
+      </View>
+      <Text style={[ui.body, ui.grow, warning && { color: color.negative }]}>{text}</Text>
+    </View>
+  );
+}
+
 export function EmptyState({
   icon,
   title,
@@ -222,7 +270,7 @@ const styles = StyleSheet.create({
   focus: { outlineWidth: 3, outlineColor: color.caramel, outlineOffset: 1 },
   pressed: { opacity: 0.66 },
   disabled: { backgroundColor: color.sand },
-  screen: { flex: 1, backgroundColor: color.ivory },
+  screen: { flex: 1, backgroundColor: color.canvas },
   wrapHeader: { flexWrap: "wrap", justifyContent: "flex-end", rowGap: 2 },
   headingRow: { width: "100%" },
   page: {
@@ -230,9 +278,9 @@ const styles = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
     paddingHorizontal: space.page,
-    paddingTop: 4,
+    paddingTop: space.sm,
     paddingBottom: space.xl,
-    gap: 10,
+    gap: space.lg,
   },
   brand: { fontSize: 29, fontFamily: font.heavy, color: color.ink, letterSpacing: -1.4 },
   logo: { flexDirection: "row", alignItems: "baseline", gap: 3 },
@@ -258,6 +306,13 @@ const styles = StyleSheet.create({
   bullet: { width: 6, height: 6, borderRadius: 8, backgroundColor: color.muted },
   largeBullet: { width: 13, height: 13 },
   light: { backgroundColor: color.cream },
+  statusIcon: {
+    ...ui.center,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: color.sand,
+  },
   empty: { alignItems: "center", gap: space.sm, paddingVertical: 24 },
   symbol: {
     ...ui.center,

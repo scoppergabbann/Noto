@@ -1,7 +1,7 @@
 import * as N from "expo-notifications";
 import { advance, type Rule } from "../../shared/finance/recurrence";
 import { demoBook } from "../src/data/demo";
-import { alertFacts, reminderPlan } from "../src/data/alerts";
+import { inactivityPlan, lastRecording, alertFacts, reminderPlan } from "../src/data/alerts";
 import { createAlerts } from "../src/data/localAlerts";
 import type { Topic } from "../src/data/routines";
 import type { Book } from "../../shared/finance";
@@ -21,6 +21,73 @@ jest.mock("expo-notifications", () => ({
   clearLastNotificationResponse: jest.fn(),
 }));
 beforeEach(() => jest.clearAllMocks());
+it("counts five full days since entry, ignores transfers and combines evening alerts", () => {
+  const now = Date.parse("2027-01-29T19:01:00+07:00");
+  const row = { state: "posted", kind: "expense", recordedAt: new Date(now).toISOString() };
+  const last = lastRecording(
+    new Map([
+      ["1", [row]],
+      ["2", [{ ...row, kind: "transfer", recordedAt: "2027-02-01" }]],
+      ["3", [{ ...row, state: "reversed", recordedAt: "2027-02-01" }]],
+    ]),
+  );
+  expect(last).toBe(now);
+  const plan = inactivityPlan(now, last, now + 86400000);
+  expect(plan[0]).toEqual({ date: Date.parse("2027-02-04T19:00:00+07:00"), kind: "recording" });
+  expect(plan[1]).toEqual({ date: plan[0].date + 86400000, kind: "both" });
+  expect(inactivityPlan(now)).toEqual([]);
+  expect(inactivityPlan(now, undefined, now)[0].kind).toBe("syncing");
+});
+
+it("routes inactivity alerts and removes the old plan after new activity", async () => {
+  const service = createAlerts();
+  jest
+    .mocked(N.getPermissionsAsync)
+    .mockResolvedValue({ granted: true } as N.NotificationPermissionsStatus);
+  const date = Date.now() + 86400000;
+  await service.sync(null, "id", false, null, [
+    { date, kind: "both" },
+    { date: date + 86400000, kind: "syncing" },
+  ]);
+  const requests = jest.mocked(N.scheduleNotificationAsync).mock.calls.map(([r]) => r);
+  expect(requests).toHaveLength(2);
+  const open = jest.fn();
+  const stop = service.listen(open);
+  for (const request of requests)
+    jest
+      .mocked(N.addNotificationResponseReceivedListener)
+      .mock.calls[0][0]({ notification: { request } } as N.NotificationResponse);
+  expect(open.mock.calls).toEqual([["chooser"], ["profile"]]);
+  jest
+    .mocked(N.getAllScheduledNotificationsAsync)
+    .mockResolvedValueOnce(requests as N.NotificationRequest[]);
+  await service.sync(null, "id");
+  expect(N.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+it("resets only the recording timer on locked quick add", async () => {
+  const service = createAlerts();
+  const date = Date.now() + 3600000;
+  const id = "noto.local.both.id." + date;
+  jest
+    .mocked(N.getAllScheduledNotificationsAsync)
+    .mockResolvedValueOnce([
+      { identifier: id },
+      { identifier: "noto.local.jumat.id." + date },
+    ] as N.NotificationRequest[]);
+  jest
+    .mocked(N.getPermissionsAsync)
+    .mockResolvedValue({ granted: true } as N.NotificationPermissionsStatus);
+  expect(await service.recordedWhileLocked!()).toBe("alertsReady");
+  expect(N.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(1);
+  expect(N.cancelScheduledNotificationAsync).toHaveBeenCalledWith(id);
+  const ids = jest.mocked(N.scheduleNotificationAsync).mock.calls.map(([r]) => r.identifier);
+  expect(ids).toContain("noto.local.syncing.id." + date);
+  expect(ids).not.toContain(id);
+  expect(ids.some((i) => i?.startsWith("noto.local.recording.id."))).toBe(true);
+});
+
 const rule: Rule = {
   id: "rent",
   kind: "expense",

@@ -1,5 +1,7 @@
+import {customKey} from "../../../shared/finance";
+import { useRestoredState } from "../ui/resume";
 import { portfolioEnabled } from "../data/portfolio";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { View, Text, StyleSheet, useWindowDimensions } from "react-native";
 import Svg, { Circle, Path, Defs, LinearGradient, Stop } from "react-native-svg";
 import {
@@ -13,9 +15,9 @@ import { useAccess } from "../ui/access";
 import { useDemo } from "../ui/session";
 import { locale } from "../ui/copy";
 import { Button, Page, Card, ProtectedAmount } from "../ui/components";
-import { Peaks } from "../ui/PortfolioArt";
+import { WalletArches } from "../ui/PortfolioArt";
 import { Icon } from "../ui/Art";
-import { color, ui } from "../ui/theme";
+import { color, radius, shadow, space, ui } from "../ui/theme";
 import { Line, useWallet, type Totals } from "./WalletParts";
 import { CreditList } from "./Credit";
 
@@ -37,8 +39,8 @@ export function Wallet() {
 function Content({ totals }: { totals: Totals }) {
   const { currency, setCurrency } = useDemo();
   const { lock } = useAccess();
-  const [tab, setTab] = useState<(typeof tabs)[number]>("overview");
-  const [archived, setArchived] = useState(false);
+  const [tab, setTab] = useRestoredState<(typeof tabs)[number]>("Wallet.tab", "overview");
+  const [archived, setArchived] = useRestoredState("Wallet.archived", false);
   const { accounts, summary: s, book, day, money, t, show, language } = useWallet(totals, currency);
   const { fontScale, width } = useWindowDimensions();
   const compact = width / fontScale < 282;
@@ -60,12 +62,14 @@ function Content({ totals }: { totals: Totals }) {
     { type: "gold" as const, total: s.gold.pricedValue },
     { type: "receivable" as const, total: s.receivable },
   ].filter((g) => g.total !== 0);
+  const hasInvestments =
+    currency === "IDR" || portfolioEnabled() || s.stocks.positions.some((p) => p.units);
   const title = overview ? t.netWorth : tab === "assets" ? t.allAssets : t.allDebts;
   const budgets = book.budgets.filter(
     (b) => b.month === day.slice(0, 7) && b.currency === currency,
   );
   const goals = (
-    <Card compact>
+    <Card>
       <Line
         icon="allocation"
         label={t.goals}
@@ -87,7 +91,7 @@ function Content({ totals }: { totals: Totals }) {
       {budgets.map((b) => (
         <Line
           key={b.category}
-          label={t[budgetCategories.find((k) => k === b.category) ?? "other"]}
+          label={t[customKey(b.category)?b.category:budgetCategories.find((k) => k === b.category) ?? "other"]}
           hint={t.left}
           value={money(s.remainingBudget.get(b.category)!)}
           warn={s.remainingBudget.get(b.category)! < 0}
@@ -98,6 +102,7 @@ function Content({ totals }: { totals: Totals }) {
   );
   return (
     <Page
+      pageKey="Wallet"
       title={t.wallet}
       actions={
         <>
@@ -117,12 +122,12 @@ function Content({ totals }: { totals: Totals }) {
         {tabs.map((key) => (
           <Button
             key={key}
-            style={[!compact && ui.grow, tab === key && w.selected]}
+            style={[!compact && ui.grow, tab === key && w.tabActive]}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === key }}
             onPress={() => setTab(key)}
           >
-            <Text style={[ui.label, tab === key && w.light]}>{t[key]}</Text>
+            <Text style={[ui.label, w.tabLabel, tab !== key && w.inactive]}>{t[key]}</Text>
           </Button>
         ))}
       </View>
@@ -138,7 +143,7 @@ function Content({ totals }: { totals: Totals }) {
                 w.dim,
             ]}
           >
-            <Peaks />
+            <WalletArches />
           </View>
           <Text style={[ui.label, w.light]}>{title}</Text>
           {tab !== "liabilities" && s.partialValuation && (
@@ -180,7 +185,7 @@ function Content({ totals }: { totals: Totals }) {
         )}
       </View>
       {(s.shortages.size > 0 || s.free < 0) && (
-        <Card compact>
+        <Card>
           <Line
             icon="info"
             label={t.shortage}
@@ -199,7 +204,7 @@ function Content({ totals }: { totals: Totals }) {
         <>
           <Trend book={book} day={day} currency={currency} money={money} />
           {!s.partialValuation && mix.length > 0 && (
-            <Card compact>
+            <Card>
               <Text style={ui.heading}>{t.composition}</Text>
               <View style={[ui.row, compact && w.vertical]}>
                 {s.assets > 0 && mix.every((x) => x.total > 0) && (
@@ -259,7 +264,7 @@ function Content({ totals }: { totals: Totals }) {
         </>
       ) : tab === "assets" ? (
         <>
-          <Card compact>
+          <Card>
             <View style={w.heading}>
               <Text style={[ui.heading, w.shrink]}>{t.myAssets}</Text>
               <Button style={w.add} onPress={() => show({ wallet: "open", currency })}>
@@ -279,15 +284,35 @@ function Content({ totals }: { totals: Totals }) {
                         : (a.type ?? "bank")
                   }
                   label={a.name}
-                  hint={a.archived ? t.archived : undefined}
+                  hint={
+                    a.archived
+                      ? t.archived
+                      : a.name === t[a.type ?? "bank"]
+                        ? undefined
+                        : t[a.type ?? "bank"]
+                  }
                   value={money(s.balances.get(a.id)!)}
                   onPress={() => show({ wallet: "account", currency, id: a.id })}
                 />
               </View>
             ))}
-            {(currency === "IDR" ||
-              portfolioEnabled() ||
-              s.stocks.positions.some((p) => p.units)) && (
+            {!!s.receivable && (
+              <Line icon="income" label={t.receivable} value={money(s.receivable)} />
+            )}
+            {!!past.length && (
+              <Button
+                onPress={() => setArchived(!archived)}
+                accessibilityState={{ expanded: archived }}
+              >
+                <Text style={ui.link}>
+                  {t.archived} ({past.length})
+                </Text>
+              </Button>
+            )}
+          </Card>
+          {hasInvestments && (
+            <Card>
+              <Text style={ui.heading}>{t.investments}</Text>
               <Line
                 icon="investment"
                 label={t.stock}
@@ -303,45 +328,32 @@ function Content({ totals }: { totals: Totals }) {
                       : undefined
                 }
               />
-            )}
-            {currency === "IDR" && (
-              <Line
-                icon="gold"
-                label={portfolioEnabled() ? t.gold : t.priceGold}
-                value={
-                  !s.gold.held.length
-                    ? undefined
-                    : s.gold.value === null
-                      ? t.goldMissing
-                      : money(s.gold.value)
-                }
-                onPress={
-                  portfolioEnabled()
-                    ? () => show({ gold: "overview" })
-                    : () => show({ bullion: "" })
-                }
-              />
-            )}
-            {!!s.receivable && (
-              <Line icon="income" label={t.receivable} value={money(s.receivable)} />
-            )}
-            {!!past.length && (
-              <Button
-                onPress={() => setArchived(!archived)}
-                accessibilityState={{ expanded: archived }}
-              >
-                <Text style={ui.link}>
-                  {t.archived} ({past.length})
-                </Text>
-              </Button>
-            )}
-          </Card>
+              {currency === "IDR" && (
+                <Line
+                  icon="gold"
+                  label={portfolioEnabled() ? t.gold : t.priceGold}
+                  value={
+                    !s.gold.held.length
+                      ? undefined
+                      : s.gold.value === null
+                        ? t.goldMissing
+                        : money(s.gold.value)
+                  }
+                  onPress={
+                    portfolioEnabled()
+                      ? () => show({ gold: "overview" })
+                      : () => show({ bullion: "" })
+                  }
+                />
+              )}
+            </Card>
+          )}
           {goals}
         </>
       ) : (
         <>
           <CreditList totals={totals} currency={currency} />
-          <Card compact>
+          <Card>
             <Line label={t.commitment} value={money(s.reserveRequired)} />
             <Line label={t.reserve} value={money(s.reserve)} />
             <Line label={t.gap} value={money(s.reserveShortfall)} warn={!!s.reserveShortfall} />
@@ -370,7 +382,7 @@ export function Trend({
     ["monthLabel", "lastMonth", 30],
     ["halfLabel", "lastHalf", 6],
   ] as const;
-  const [range, setRange] = useState<7 | 30 | 6>(7);
+  const [range, setRange] = useRestoredState<7 | 30 | 6>("Wallet.range", 7);
   const monthly = range === 6;
   const series = useMemo(() => {
     const start = book.events
@@ -421,7 +433,7 @@ export function Trend({
           maximumFractionDigits: 2,
         }).format(delta);
   return (
-    <Card compact>
+    <Card>
       <View style={w.heading}>
         <Text style={[ui.heading, w.shrink]}>{t.trend}</Text>
         <View style={w.ranges} accessibilityRole="radiogroup">
@@ -508,15 +520,17 @@ export function Trend({
   );
 }
 const w = StyleSheet.create({
-  tabs: { ...ui.row, gap: 2, backgroundColor: color.sand, padding: 3, borderRadius: 16 },
+  tabs: { ...ui.row, gap: 2, backgroundColor: color.line, padding: space.xs, borderRadius: 18 },
+  tabActive: { backgroundColor: color.paper, ...shadow },
+  tabLabel: { fontSize: 13, textAlign: "center" },
+  inactive: { color: color.muted },
   vertical: { flexDirection: "column", alignItems: "stretch" },
   selected: { backgroundColor: color.coffee },
-  hero: { backgroundColor: color.coffee, borderRadius: 18, overflow: "hidden" },
+  hero: { backgroundColor: color.coffee, borderRadius: radius.card, overflow: "hidden" },
   heroBody: {
-    minHeight: 78,
+    minHeight: 105,
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 10,
+    paddingVertical: space.lg,
     justifyContent: "center",
     gap: 2,
   },
@@ -527,7 +541,7 @@ const w = StyleSheet.create({
     flexWrap: "nowrap",
     alignItems: "stretch",
     marginHorizontal: 16,
-    paddingVertical: 6,
+    paddingVertical: space.md,
     borderTopWidth: 1,
     borderColor: "#A68768",
   },
@@ -553,7 +567,8 @@ const w = StyleSheet.create({
     width: "100%",
   },
   columnRight: {
-    paddingLeft: 12,
+    alignItems: "flex-end",
+    paddingLeft: space.sm,
   },
   dividerTop: {
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -565,7 +580,7 @@ const w = StyleSheet.create({
   pairAmount: { fontSize: 15, maxWidth: "100%" },
   heading: { ...ui.row, justifyContent: "space-between", flexWrap: "wrap", rowGap: 0 },
   add: { ...ui.row, gap: 4 },
-  assetRow: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.line },
+  assetRow: { paddingVertical: 2 },
   ranges: { flexDirection: "row", flexWrap: "wrap" },
   period: { minWidth: 42, minHeight: 28, ...ui.center, borderRadius: 9, paddingHorizontal: 5 },
   legend: { ...ui.row, paddingVertical: 4 },

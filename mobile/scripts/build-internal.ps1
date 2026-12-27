@@ -49,7 +49,7 @@ if ($OnlinePrices -or $StagingAuth) {
 $config.expo.android.blockedPermissions += @('android.permission.ACCESS_NETWORK_STATE','android.permission.ACCESS_LOCAL_NETWORK','android.permission.SYSTEM_ALERT_WINDOW','com.google.android.gms.permission.AD_ID')
 $config | ConvertTo-Json -Depth 16 | Set-Content "$app\app.json" -Encoding utf8NoBOM
 # Allow the synthetic adapter only under this exact native ID in the isolated copy.
-foreach ($path in 'data/native.ts','features/Gate.tsx','features/Panels.tsx','features/QuickAdd.tsx') {
+foreach ($path in 'data/native.ts','features/Gate.tsx','features/Panels.tsx','features/QuickAdd.tsx','features/Home.tsx') {
   $file = Join-Path "$app\src" $path
   $source = [IO.File]::ReadAllText($file)
   if (!$source.Contains('__DEV__')) {throw "Review demo boundary in $path"}
@@ -101,7 +101,7 @@ android.externalNativeBuild.cmake.buildStagingDirectory = new File(rootDir, "../
   .\gradlew.bat :app:assembleRelease "-PreactNativeArchitectures=$Architectures" --max-workers=2 --no-parallel --console=plain
   if ($LASTEXITCODE) {throw 'Android assembly failed'}
   $apk = Resolve-Path 'app\build\outputs\apk\release\app-release.apk'
-  & "$PSScriptRoot\verify-internal.ps1" -Apk $apk -Architectures $Architectures -OnlinePrices:($OnlinePrices -or $StagingAuth)
+  & "$PSScriptRoot\verify-internal.ps1" -Apk $apk -Architectures $Architectures -OnlinePrices:$OnlinePrices -StagingAuth:$StagingAuth
   $output = Join-Path $mobile 'dist\internal'
   New-Item -ItemType Directory -Force -Path $output | Out-Null
   $filename = if ($StagingAuth) { 'Noto-Staging.apk' } elseif ($OnlinePrices) { 'Noto-Internal-Prices.apk' } else { 'Noto-Internal.apk' }

@@ -2,7 +2,7 @@ import { Bullion } from "./Bullion";
 import { GoogleAccount } from "./GoogleAccount";
 import { Idx } from "./Idx";
 import { portfolioEnabled } from "../data/portfolio";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   StyleSheet,
@@ -12,19 +12,22 @@ import {
   useWindowDimensions,
 } from "react-native";
 
-import { Icon } from "../ui/Art";
-import { Button, Card, TransactionRow } from "../ui/components";
+import { formatMoney } from "../ui/copy";
+import { Icon, type SymbolName } from "../ui/Art";
+import { StatusRow, Button, Card, TransactionRow } from "../ui/components";
+import { useRestoredState } from "../ui/resume";
 import { useDemo } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
-import { color, space, ui } from "../ui/theme";
+import { color, space, ui, iconTone, radius } from "../ui/theme";
 import { Market } from "./Market";
 import { Gold } from "./Gold";
 import { Stocks } from "./Stocks";
-import { QuickAdd, TypeGrid } from "./QuickAdd";
+import { EntrySheet, TypeGrid } from "./QuickAdd";
 import { useAccess } from "../ui/access";
 import { UnlockSheet, PinPad } from "./Pin";
 import { Calculation } from "./BalanceDeck";
 import { TransactionPanelView } from "./Receipt";
+import { Action, Field } from "./WalletParts";
 import { WalletSheet } from "./WalletSheet";
 import { CreditSheet } from "./Credit";
 
@@ -39,22 +42,19 @@ function Options<T extends string>({
   selected: T;
   onSelect: (choice: T) => void;
 }) {
-  const { fontScale } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const stack = width / fontScale < 360;
   return (
     <View style={styles.options}>
-      <Text style={ui.label}>{title}</Text>
-      <View style={[ui.row, fontScale > 1.25 && styles.stack]} accessibilityRole="radiogroup">
+      <Text style={ui.heading}>{title}</Text>
+      <View style={[ui.row, stack && styles.stack]} accessibilityRole="radiogroup">
         {choices.map(({ value, label }) => (
           <Button
             key={value}
             accessibilityRole="radio"
             accessibilityState={{ checked: value === selected }}
             onPress={() => onSelect(value)}
-            style={[
-              styles.option,
-              fontScale > 1.25 && styles.wide,
-              selected === value && styles.selected,
-            ]}
+            style={[styles.option, stack && styles.wide, selected === value && styles.selected]}
           >
             {selected === value && <Icon name="check" size={18} tint={color.paper} />}
             <Text style={[ui.label, styles.choice, selected === value && styles.selectedText]}>
@@ -67,35 +67,177 @@ function Options<T extends string>({
   );
 }
 
-function Profile() {
-  const { profile, totals, lock, exit, capture, preferences, google } = useAccess();
-  const { t, show, language, setLanguage, currency, setCurrency } = useDemo();
+const noSubscription = () => () => {};
+const noVersion = () => 0;
+function ProfileLine({
+  name,
+  tone,
+  label,
+  hint,
+  run,
+}: {
+  name: SymbolName;
+  tone: keyof typeof iconTone;
+  label: string;
+  hint?: string;
+  run: () => void;
+}) {
   return (
-    <>
-      <View style={{ backgroundColor: color.coffee, borderRadius: 18, padding: 16, gap: 6 }}>
-        <Text style={[ui.heading, { color: color.cream }]}>
-          {totals?.settings.name || t[profile]}
-        </Text>
-        <Text style={[ui.body, { color: color.cream }]}>{t.localOnly}</Text>
+    <Button style={[ui.row, styles.menuLine]} onPress={run}>
+      <View style={[styles.tile, { backgroundColor: iconTone[tone].surface }]}>
+        <Icon name={name} tint={iconTone[tone].ink} />
       </View>
-      {totals && google && <GoogleAccount account={google} />}
-      {totals && (
-        <>
-          {(["settings", "files"] as const).map((k) => (
-            <Button key={k} style={ui.row} onPress={() => show(k)}>
-              <Icon name={k === "settings" ? "edit" : "wallet"} tint={color.action} />
-              <Text style={[ui.link, ui.grow]}>{t[k]}</Text>
-              <Icon name="next" size={16} />
-            </Button>
-          ))}
-        </>
+      <View style={ui.grow}>
+        <Text style={ui.label}>{label}</Text>
+        {!!hint && <Text style={styles.hint}>{hint}</Text>}
+      </View>
+      <Icon name="next" size={16} tint={color.muted} />
+    </Button>
+  );
+}
+function EditIdentity({ done }: { done: () => void }) {
+  const { t } = useDemo();
+  const { totals, preferences } = useAccess();
+  const [name, setName] = useState(totals?.settings.name ?? "");
+  const [failed, fail] = useState(false);
+  return (
+    <Card>
+      <Field
+        label={t.displayName}
+        maxLength={40}
+        value={name}
+        set={(v) => {
+          setName(v);
+          fail(false);
+        }}
+      />
+      {failed && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {t.writeError}
+        </Text>
       )}
-      <Button style={ui.row} onPress={() => (totals ? lock() : show("privacy"))}>
-        <Icon name="lock" tint={color.action} />
-        <Text style={ui.link}>{totals ? t.lockNow : t.unlock}</Text>
-      </Button>
-      {__DEV__ && !!totals && (
-        <View style={styles.options}>
+      <Action
+        title={t.saveChanges}
+        primary
+        run={() => {
+          try {
+            preferences({ name: name.trim() });
+            done();
+          } catch {
+            fail(true);
+          }
+        }}
+      />
+    </Card>
+  );
+}
+function Profile() {
+  const { profile, totals, lock, exit, capture, preferences, google, sync } = useAccess();
+  const { t, show, language, setLanguage, currency, setCurrency } = useDemo();
+  useSyncExternalStore(google?.subscribe ?? noSubscription, google?.snapshot ?? noVersion);
+  useSyncExternalStore(sync?.subscribe ?? noSubscription, sync?.snapshot ?? noVersion);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [section, go] = useRestoredState<
+    "pinSecurity" | "formatLocal" | "syncTitle" | "editName" | null
+  >("Profile.section", null);
+  const [failed, setFailed] = useState(false);
+  const state = google?.view();
+  const status = sync?.view();
+  const canView = !!totals && !capture.enabled && !capture.pending;
+  const email = canView ? state?.email : undefined;
+  const masked = email?.includes("@")
+    ? email.slice(0, 1) + "•••••" + email.slice(email.lastIndexOf("@"))
+    : "";
+  const title = totals?.settings.name || t[profile];
+  const hint = !google
+    ? t.localDevice
+    : !canView
+      ? t.cloudCapture
+      : !email
+        ? t.googleLogin
+        : status?.status === "synced"
+          ? [
+              t.syncReady,
+              status.checked
+                ? new Date(status.checked).toLocaleTimeString("id-ID", {
+                    timeZone: "Asia/Jakarta",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }) + " WIB"
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : status?.status === "offline"
+            ? t.offline
+            : status?.status === "working" || status?.status === "pending"
+              ? t.syncWaiting
+              : status?.status === "off" || !status
+                ? t.syncDisabled
+                : t.syncCheck;
+  function chooseFormat(next: { language: "en" | "id" } | { currency: "IDR" | "USD" }) {
+    try {
+      if (totals) preferences(next);
+      else if ("language" in next) setLanguage(next.language);
+      else setCurrency(next.currency);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+  const format = (
+    <>
+      <Card>
+        <Options
+          title={t.language}
+          choices={[
+            { label: "English", value: "en" },
+            { label: "Bahasa Indonesia", value: "id" },
+          ]}
+          selected={language}
+          onSelect={(language) => chooseFormat({ language })}
+        />
+      </Card>
+      <Card>
+        <Options
+          title={t.currency}
+          choices={[
+            { label: "IDR", value: "IDR" },
+            { label: "USD", value: "USD" },
+          ]}
+          selected={currency}
+          onSelect={(currency) => chooseFormat({ currency })}
+        />
+        <Text style={styles.hint}>{t.currencyHint}</Text>
+        <View style={styles.sample}>
+          <Text style={styles.hint}>{t.formatSample}</Text>
+          <Text style={ui.amount}>
+            {formatMoney(currency === "IDR" ? 1250000 : 12500, currency, language)}
+          </Text>
+        </View>
+        {failed && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {t.writeError}
+          </Text>
+        )}
+      </Card>
+    </>
+  );
+  const inSync = section === "syncTitle" || !!google?.choosing;
+  const mask = !!totals?.settings.maskBalances;
+  function changeMask(next: boolean) {
+    try {
+      preferences({ maskBalances: next });
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+  const privacy = totals && !archiveOpen && (
+    <Card>
+      <Text style={styles.group}>{t.privacyOnly}</Text>
+      {__DEV__ && (
+        <>
           <View style={ui.row}>
             <Button
               accessible={false}
@@ -103,13 +245,19 @@ function Profile() {
               disabled={capture.pending}
               onPress={() => capture.setAllowed(!capture.enabled)}
             >
-              <Text style={[ui.label, ui.grow]}>{t.allowCapture}</Text>
-              <Text style={ui.body}>
-                {capture.pending ? "…" : capture.enabled ? t.captureOn : t.captureOff}
-              </Text>
+              <View style={[styles.tile, { backgroundColor: iconTone.blue.surface }]}>
+                <Icon name="scan" tint={iconTone.blue.ink} />
+              </View>
+              <View style={ui.grow}>
+                <Text style={ui.label}>{t.allowCapture}</Text>
+                <Text style={styles.hint}>
+                  {capture.pending ? "…" : capture.enabled ? t.captureOn : t.captureOff}
+                </Text>
+              </View>
             </Button>
             <Switch
               accessible
+              testID="screen-capture"
               accessibilityRole="switch"
               accessibilityLabel={t.allowCapture}
               accessibilityHint={t.captureHint}
@@ -125,56 +273,204 @@ function Profile() {
               trackColor={{ true: color.positive, false: color.muted }}
             />
           </View>
-          <Text style={ui.body}>{t.captureHint}</Text>
           {capture.error && (
             <Text accessibilityRole="alert" style={styles.error}>
               {t.captureError}
             </Text>
           )}
-        </View>
+        </>
       )}
-      {!!totals && (
-        <Button style={ui.row} onPress={() => show("reminders")}>
-          <Icon name="calendar" tint={color.action} />
-          <Text style={[ui.link, ui.grow]}>{t.reminders}</Text>
-          <Icon name="next" size={16} />
+      <View style={ui.row}>
+        <Button accessible={false} style={[ui.row, ui.grow]} onPress={() => changeMask(!mask)}>
+          <View style={[styles.tile, { backgroundColor: color.sand }]}>
+            <Icon name="hidden" tint={color.action} />
+          </View>
+          <View style={ui.grow}>
+            <Text style={ui.label}>{t.maskLaunch}</Text>
+            <Text style={styles.hint}>{t.maskHint}</Text>
+          </View>
         </Button>
+        <Switch
+          accessible
+          accessibilityRole="switch"
+          accessibilityLabel={t.maskLaunch}
+          accessibilityState={{ checked: mask }}
+          value={mask}
+          onValueChange={changeMask}
+          style={{ minHeight: 48, minWidth: 48 }}
+          trackColor={{ true: color.positive, false: color.muted }}
+        />
+      </View>
+      {failed && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {t.writeError}
+        </Text>
       )}
-      <Options
-        title={t.language}
-        choices={[
-          { label: "English", value: "en" },
-          { label: "Bahasa Indonesia", value: "id" },
-        ]}
-        selected={language}
-        onSelect={(v) => (totals ? preferences({ language: v }) : setLanguage(v))}
-      />
-      <Options
-        title={t.currency}
-        choices={[
-          { label: "IDR", value: "IDR" },
-          { label: "USD", value: "USD" },
-        ]}
-        selected={currency}
-        onSelect={(v) => (totals ? preferences({ currency: v }) : setCurrency(v))}
-      />
-      {__DEV__ && !!totals && (
-        <Button onPress={() => show("examples")}>
-          <Text style={ui.link}>{t.examples}</Text>
-        </Button>
+    </Card>
+  );
+  const sub = totals ? (inSync ? "syncTitle" : section) : null;
+  return (
+    <Sheet
+      inline
+      full
+      title={sub === "syncTitle" ? t.myData : sub ? t[sub] : t.profile}
+      headerAction={
+        !sub && profile === "demo" ? (
+          <Text
+            style={[styles.hint, { backgroundColor: color.sand, padding: 8, borderRadius: 12 }]}
+          >
+            Demo
+          </Text>
+        ) : undefined
+      }
+      onBack={sub && !archiveOpen && !google?.choosing ? () => go(null) : undefined}
+    >
+      {sub === "editName" ? (
+        <EditIdentity done={() => go(null)} />
+      ) : sub === "formatLocal" ? (
+        format
+      ) : sub === "pinSecurity" ? (
+        <>
+          <Card>
+            <View style={ui.row}>
+              <View style={[styles.tile, { backgroundColor: iconTone.mint.surface }]}>
+                <Icon name="shield" tint={iconTone.mint.ink} />
+              </View>
+              <Text style={[ui.heading, ui.grow]}>{t.sessionDuration}</Text>
+            </View>
+            <Text style={ui.body}>{t.sessionHint}</Text>
+            <Action title={t.lockNow} primary run={lock} />
+          </Card>
+          {privacy}
+          {__DEV__ && <Text style={styles.hint}>{t.captureHint}</Text>}
+        </>
+      ) : sub === "syncTitle" ? (
+        <>
+          {google && canView ? (
+            <GoogleAccount
+              archiveOpen={archiveOpen}
+              account={google}
+              onArchive={setArchiveOpen}
+              onLink={() => go("syncTitle")}
+            />
+          ) : (
+            <Card>
+              <Text style={ui.body}>{google ? t.cloudCapture : t.localOnly}</Text>
+            </Card>
+          )}
+          {privacy}
+        </>
+      ) : (
+        <>
+          {totals ? (
+            <>
+              <Button
+                accessibilityLabel={t.editName}
+                style={styles.identity}
+                onPress={() => go("editName")}
+              >
+                <View style={styles.avatar}>
+                  <Text style={[ui.title, { color: color.coffee }]} maxFontSizeMultiplier={1.3}>
+                    {Array.from(title)[0]?.toUpperCase()}
+                  </Text>
+                </View>
+                <View style={ui.grow}>
+                  <Text style={[ui.heading, styles.inverse]}>{title}</Text>
+                  <Text style={[styles.hint, { color: color.sand }]}>
+                    {masked ? "Google · " + masked : t.localDevice}
+                  </Text>
+                </View>
+                <Icon name="edit" tint={color.cream} size={19} />
+              </Button>
+              <Card>
+                <Text style={styles.group}>{t.accountData}</Text>
+                <ProfileLine
+                  name="cloud"
+                  tone="mint"
+                  label={t.syncTitle}
+                  hint={hint}
+                  run={() => go("syncTitle")}
+                />
+                <ProfileLine
+                  name="wallet"
+                  tone="teal"
+                  label={t.files}
+                  hint={t.filesHint}
+                  run={() => show("files")}
+                />
+                <ProfileLine
+                  name="shield"
+                  tone="rose"
+                  label={t.pinSecurity}
+                  hint={t.sessionDuration}
+                  run={() => go("pinSecurity")}
+                />
+              </Card>
+              <Card>
+                <Text style={styles.group}>{t.preferencesTitle}</Text>
+                <ProfileLine
+                  name="globe"
+                  tone="amber"
+                  label={t.formatLocal}
+                  hint={
+                    (language === "id" ? "Indonesia" : "English") +
+                    " · " +
+                    (currency === "IDR" ? "Rupiah (Rp)" : "USD ($)")
+                  }
+                  run={() => go("formatLocal")}
+                />
+                <ProfileLine
+                  name="bell"
+                  tone="peach"
+                  label={t.reminders}
+                  hint={t.reminderInfo}
+                  run={() => show("reminders")}
+                />
+                <ProfileLine
+                  name="edit"
+                  tone="blue"
+                  label={t.settings}
+                  run={() => show("settings")}
+                />
+              </Card>
+              {privacy}
+              {__DEV__ && (
+                <Button onPress={() => show("examples")}>
+                  <Text style={ui.link}>{t.examples}</Text>
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <View style={styles.identity}>
+                <Icon name="lock" tint={color.cream} />
+                <Text style={[ui.label, ui.grow, styles.inverse]}>{t.lockedProfile}</Text>
+              </View>
+              {format}
+            </>
+          )}
+          <Card compact>
+            <Text style={styles.group}>{t.sessionActions}</Text>
+            <Action
+              title={totals ? t.lockNow : t.unlock}
+              primary
+              run={() => (totals ? lock() : show("privacy"))}
+            />
+            <Button onPress={() => exit(true)}>
+              <Text style={ui.link}>{t.switchProfile}</Text>
+            </Button>
+            {profile === "demo" && (
+              <Button onPress={() => show("reset")}>
+                <Text style={[ui.label, styles.error]}>{t.resetDemo}</Text>
+              </Button>
+            )}
+            <Button onPress={() => exit(false)}>
+              <Text style={ui.label}>{t.signOut}</Text>
+            </Button>
+          </Card>
+        </>
       )}
-      <Button onPress={() => exit(true)}>
-        <Text style={ui.link}>{t.switchProfile}</Text>
-      </Button>
-      {profile === "demo" && (
-        <Button onPress={() => show("reset")}>
-          <Text style={[ui.label, styles.error]}>{t.resetDemo}</Text>
-        </Button>
-      )}
-      <Button onPress={() => exit(false)}>
-        <Text style={ui.label}>{t.signOut}</Text>
-      </Button>
-    </>
+    </Sheet>
   );
 }
 
@@ -206,7 +502,7 @@ function ResetDemo() {
   const [wrong, setWrong] = useState(false);
   return (
     <Sheet title={t.resetDemo} onBack={() => show("profile")}>
-      <Text style={ui.body}>{t.resetWarn}</Text>
+      <StatusRow warning text={t.resetWarn} />
       {confirm ? (
         <>
           <Text style={ui.label}>{wrong ? t.wrongPin : t.enterPin}</Text>
@@ -257,29 +553,32 @@ export function Panels() {
     }
     return null;
   }
-  if (panel === "profile")
-    return (
-      <Sheet inline title={t.profile}>
-        <Profile />
-      </Sheet>
-    );
+  if (panel === "profile") return <Profile />;
   if (typeof panel === "object" && "scan" in panel) {
     if (!totals) return <UnlockSheet />;
     if (__DEV__) {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- exclude receipt demo from release
       const { ReceiptPanel }: typeof import("./ReceiptPanel") = require("./ReceiptPanel");
-      return <ReceiptPanel totals={totals} initial={panel.scan} />;
+      return <ReceiptPanel totals={totals} initial={panel.scan} fromHome={panel.fromHome} />;
     }
     return null;
   }
+  if (!portfolioEnabled() && panel === "investment") {
+    if (!totals) return <UnlockSheet />;
+    if (currency !== "IDR") return null;
+    return (
+      <Sheet title={t.investment} onBack={() => show("chooser")}>
+        <TypeGrid investments />
+      </Sheet>
+    );
+  }
   if (
     !portfolioEnabled() &&
-    (panel === "investment" ||
-      (typeof panel === "object" &&
-        ("market" in panel ||
-          "stock" in panel ||
-          "gold" in panel ||
-          ("broker" in panel && panel.broker))))
+    typeof panel === "object" &&
+    ("market" in panel ||
+      "stock" in panel ||
+      "gold" in panel ||
+      ("broker" in panel && panel.broker))
   )
     return null;
   if (typeof panel === "object" && "market" in panel)
@@ -327,20 +626,29 @@ export function Panels() {
     ) : null;
   if (panel === "cash" || panel === "netWorth" || panel === "available")
     return <Calculation metric={panel} />;
-  if (panel === "chooser")
-    return (
-      <Sheet title={t.choose}>
-        <TypeGrid />
-      </Sheet>
-    );
-  return (
-    <Sheet title={t.add}>
-      <QuickAdd key={panel} kind={panel} />
-    </Sheet>
-  );
+  return <EntrySheet panel={panel} />;
 }
 
 const styles = StyleSheet.create({
+  identity: {
+    ...ui.row,
+    backgroundColor: color.coffee,
+    borderRadius: radius.card,
+    padding: space.page,
+    gap: space.md,
+  },
+  avatar: { ...ui.center, width: 52, height: 52, borderRadius: 26, backgroundColor: color.sand },
+  inverse: { color: color.cream },
+  sample: {
+    backgroundColor: color.canvas,
+    borderRadius: radius.key,
+    padding: space.md,
+    gap: space.xs,
+  },
+  menuLine: { gap: space.md, paddingVertical: space.xs },
+  group: { ...ui.label, color: color.muted, fontSize: 13 },
+  hint: { ...ui.body, fontSize: 12, marginTop: 3 },
+  tile: { ...ui.center, width: 40, height: 40, borderRadius: radius.key },
   options: { gap: space.sm },
   option: { ...ui.row, flex: 1, backgroundColor: color.sand, paddingHorizontal: space.sm },
   stack: { flexDirection: "column", alignItems: "stretch" },

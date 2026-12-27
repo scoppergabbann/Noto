@@ -7,7 +7,7 @@ export type Receipt = {
   date: string;
   amount?: number;
   currency: Currency;
-  category: "coffee" | "food" | "transport" | "other";
+  category: "coffee" | "food" | "transport" | "other" | import("../../../shared/finance").CustomKey;
 };
 export type Result = Receipt | "failed" | "denied" | "cancelled";
 export type Tools = {

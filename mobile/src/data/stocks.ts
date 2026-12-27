@@ -20,7 +20,29 @@ export function previewStock(book: Book, e: StockEntry, today: string) {
     (e.action === "holding" && e.mode !== undefined) ||
     (e.action !== "holding" && "broker" in e)
   ) {
-    check(e.date === today, "Invalid IDX date");
+    // A trade must never reprice a later disposal or cross a split.
+    if (e.action === "holding") check(e.date === today, "Invalid IDX date");
+    else
+      check(
+        !book.events.some(
+          (x) =>
+            x.kind === "stock" &&
+            x.exchange === e.exchange &&
+            x.ticker === e.ticker &&
+            x.date > e.date &&
+            (x.action === "split" ||
+              ("broker" in x && x.broker === e.broker) ||
+              ("account" in x && !x.broker && x.account === e.broker)),
+        ),
+        "Later position entry",
+      );
+    if ("account" in e)
+      check(
+        !book.events.some(
+          (x) => x.kind === "opening" && x.account === e.account && x.date > e.date,
+        ),
+        "Before opening",
+      );
     if ("account" in e)
       check(
         book.accounts.some(

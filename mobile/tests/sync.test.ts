@@ -1,3 +1,4 @@
+import {saveOptions} from "../src/data/vault";
 /// <reference types="node" />
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
@@ -5,6 +6,7 @@ import type { Packet, Reply, SyncBook } from "../../shared/finance/sync";
 import { Ledger, syncBook } from "../src/data/ledger";
 import type { Database } from "../src/data/schema";
 import { BookSync } from "../src/data/sync";
+import { summarize } from "../../shared/finance";
 
 const files: DatabaseSync[] = [];
 afterEach(() => {
@@ -42,6 +44,7 @@ function device(send: (p: Packet) => Promise<Reply>, owner = "fresh.test") {
     );
   return {
     ledger,
+    db,
     start,
     sync: start(),
     post,
@@ -191,6 +194,161 @@ it("does not seed an empty profile, merges only by consent and blocks overlappin
   expect(a.sync.view()).toMatchObject({ status: "conflict", canMerge: false });
   expect(a.read().history[3].event.amount).toBe(500);
 });
+it.each(["local", "cloud"] as const)(
+  "resolves conflicting amounts using %s without counting both versions",
+  async (choice) => {
+    const cloud = server(),
+      a = device(cloud.send),
+      b = device(cloud.send);
+    a.sync.enable(true);
+    b.sync.enable(true);
+    a.post("salary", 1000);
+    const expense = (amount: number) =>
+      ({
+        id: "lunch",
+        date: today,
+        kind: "expense",
+        amount,
+        account: "cash",
+        currency: "IDR",
+        splits: [{ category: "food", amount }],
+      }) as const;
+    const post = (d: typeof a, amount: number, v = 0) =>
+      d.ledger.post({ ...expense(amount), splits: [...expense(amount).splits] }, v);
+    post(a, 100);
+    await a.sync.run();
+    await b.sync.run();
+    post(a, 200, 1);
+    post(b, 300, 1);
+    await a.sync.run();
+    await b.sync.run();
+    const review = b.sync.view().review!;
+    expect(review).toMatchObject({ local: 300, cloud: 200, original: 100, kind: "expense" });
+    expect(b.sync.merge()).toBe(false);
+    expect(b.sync.resolve(review, choice)).toBe(true);
+    expect(b.sync.resolve(review, choice)).toBe(false);
+    await b.sync.run();
+    await a.sync.run();
+    expect(a.read()).toEqual(b.read());
+    const cost = choice === "local" ? 300 : 200;
+    expect(summarize(a.ledger.read(), today, "IDR")).toMatchObject({
+      cash: 1000 - cost,
+      netWorth: 1000 - cost,
+      cashFlow: 1000 - cost,
+      debt: 0,
+      reserveRequired: 0,
+      actualSpending: cost,
+      monthlyExpense: cost,
+    });
+    expect(a.read().history.map((r) => r.event.amount)).toEqual(
+      choice === "local" ? [1000, 100, 200, 300] : [1000, 100, 200, 300, 200],
+    );
+  },
+);
+it("merges separate edits and reversals but rejects outdated choices after another edit", async () => {
+  const cloud = server(),
+    a = device(cloud.send),
+    b = device(cloud.send);
+  a.sync.enable(true);
+  b.sync.enable(true);
+  a.post("a");
+  a.post("b");
+  await a.sync.run();
+  await b.sync.run();
+  a.ledger.reverse("a", 1);
+  b.post("b", 500, 1);
+  await a.sync.run();
+  await b.sync.run();
+  expect(b.sync.merge()).toBe(true);
+  await b.sync.run();
+  await a.sync.run();
+  expect(a.read()).toEqual(b.read());
+  expect(a.ledger.read().events).toHaveLength(1);
+  a.post("b", 600, 2);
+  b.post("b", 700, 2);
+  await a.sync.run();
+  await b.sync.run();
+  const review = b.sync.view().review!;
+  expect(review).toBeDefined();
+  b.post("c");
+  expect(b.sync.resolve(review, "cloud")).toBe(false);
+  expect(b.ledger.read().events.map((e) => e.amount)).toEqual([700, 200]);
+});
+it("refreshes a rejected simultaneous push immediately, without silently overwriting either journal", async () => {
+  const cloud = server(),
+    a = device(cloud.send);
+  let race = false;
+  const b = device(async (p) => {
+    if (race && p.action === "push") {
+      race = false;
+      await a.sync.run();
+    }
+    return cloud.send(p);
+  });
+  a.sync.enable(true);
+  b.sync.enable(true);
+  a.post("shared");
+  await a.sync.run();
+  await b.sync.run();
+  a.post("shared", 900, 1);
+  b.post("shared", 800, 1);
+  race = true;
+  await b.sync.run();
+  expect(b.sync.view().review).toMatchObject({ local: 800, cloud: 900 });
+  const review = b.sync.view().review!;
+  b.sync.stop();
+  expect(b.sync.view().review).toBeUndefined();
+  expect(b.sync.resolve(review, "local")).toBe(false);
+  await b.sync.run();
+  expect(b.sync.resolve(review, "cloud")).toBe(false);
+  expect(b.ledger.read().events[0].amount).toBe(800);
+  expect(cloud.ops.size).toBe(2);
+});
+it("keeps identical concurrent corrections without asking to choose between equal amounts", async () => {
+  const cloud = server(),
+    a = device(cloud.send),
+    b = device(cloud.send);
+  a.sync.enable(true);
+  b.sync.enable(true);
+  a.post("base");
+  await a.sync.run();
+  await b.sync.run();
+  a.post("base", 450, 1);
+  b.post("base", 450, 1);
+  b.post("other", 100);
+  await a.sync.run();
+  await b.sync.run();
+  expect(b.sync.view()).toMatchObject({ canMerge: true, review: undefined });
+  expect(b.sync.merge()).toBe(true);
+  await b.sync.run();
+  await a.sync.run();
+  expect(a.read()).toEqual(b.read());
+  expect(summarize(a.ledger.read(), today, "IDR").cash).toBe(550);
+});
+it("blocks edit versus cancellation and rejects matching IDs created independently", async () => {
+  for (const cancellation of [true, false]) {
+    const cloud = server(),
+      a = device(cloud.send),
+      b = device(cloud.send);
+    a.sync.enable(true);
+    b.sync.enable(true);
+    a.post("base");
+    await a.sync.run();
+    await b.sync.run();
+    if (cancellation) {
+      a.ledger.reverse("base", 1);
+      b.post("base", 450, 1);
+    } else {
+      a.post("same");
+      b.post("same", 450);
+    }
+    await a.sync.run();
+    await b.sync.run();
+    expect(b.sync.view()).toMatchObject({ status: "conflict", canMerge: false, review: undefined });
+    expect(b.sync.merge()).toBe(false);
+    expect(b.ledger.read().events.at(-1)?.amount).toBe(450);
+  }
+});
 it("ignores a late pull after lock and rejects an unrelated populated profile", async () => {
   const cloud = server(),
     a = device(cloud.send),
@@ -207,4 +365,24 @@ it("ignores a late pull after lock and rejects an unrelated populated profile", 
   await b.sync.run();
   expect(b.sync.view().status).toBe("conflict");
   expect(b.read().history[0].event.id).toBe("other");
+});
+it("synchronizes category metadata, a child budget and archived names without rewriting entries",async()=>{
+ const s=server(),a=device(s.send),b=device(s.send);
+ const root="cat:expense:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as const;
+ const child="cat:expense:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as const;
+ const item={label:"Internet",color:"#247553",icon:"home",archived:false} as const;
+ const save=(archived:boolean)=>saveOptions(a.db,"fresh.test",{name:"Local",currency:"IDR",language:"id",labels:{},custom:{[root]:item,[child]:{...item,label:archived?"Fiber":"WiFi",archived}}});
+ save(false);
+ a.ledger.setBudget({category:child,currency:"IDR",month:"2027-01",limit:500});
+ a.post("income",1000);
+ a.ledger.post({kind:"expense",id:"bill",date:today,account:"cash",currency:"IDR",amount:300,splits:[{category:child,amount:300}]});
+ a.sync.enable(true);b.sync.enable(true);
+ await a.sync.run();expect(await b.sync.run()).toBe(true);
+ expect(b.read().custom?.[child]?.label).toBe("WiFi");
+ const before=b.read().history;
+ save(true);
+ await a.sync.run(true);expect(await b.sync.run(true)).toBe(true);
+ expect(b.read().custom?.[child]).toMatchObject({label:"Fiber",archived:true});
+ expect(b.read().history).toEqual(before);
+ expect(summarize({...b.read(),events:before.map(r=>r.event)},today,"IDR").budgetSpent.get(root)).toBe(300);
 });

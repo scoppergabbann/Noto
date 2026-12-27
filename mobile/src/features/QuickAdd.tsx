@@ -1,3 +1,7 @@
+import { CustomCategory, keysFor } from "./CustomCategory";
+import { customKey, budgetParent } from "../../../shared/finance";
+import { terbilang } from "../data/terbilang";
+import { useRestoredState } from "../ui/resume";
 import { portfolioEnabled } from "../data/portfolio";
 import { categories, type Target, type Transaction } from "../data/activity";
 import {
@@ -9,50 +13,116 @@ import {
   type Fund,
 } from "../../../shared/finance";
 import { Choice, formatTemporal, goalName, IdrInput } from "./WalletParts";
-import { calculate } from "../data/calculator";
-import type { Operator } from "../ui/Keypad";
+import { Sheet } from "../ui/Sheet";
 import { useEffect, useState, useRef } from "react";
 import { Keyboard, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
-import { Icon } from "../ui/Art";
+import { Icon, type SymbolName } from "../ui/Art";
 import { Button, EmptyState } from "../ui/components";
-import { formatMoney } from "../ui/copy";
+import { displayDate, formatMoney } from "../ui/copy";
 import { Keypad } from "../ui/Keypad";
 import { useAccess } from "../ui/access";
 import { kinds, useDemo, type Kind } from "../ui/session";
-import { color, font, radius, space, ui } from "../ui/theme";
+import { color, font, iconTone, radius, space, ui } from "../ui/theme";
 
-export function TypeGrid() {
+const tones = {
+  expense: iconTone.peach,
+  income: iconTone.mint,
+  transfer: iconTone.blue,
+  investment: iconTone.teal,
+  payment: iconTone.amber,
+  allocation: iconTone.rose,
+  gold: iconTone.amber,
+};
+
+export function TypeGrid({ investments = false }: { investments?: boolean }) {
   const { totals } = useAccess();
-  const { t, show, language } = useDemo();
+  const { t, show, currency } = useDemo();
   const { width, fontScale } = useWindowDimensions();
-  const threeColumns = width / fontScale >= (language === "id" ? 390 : 355);
-  const columns = threeColumns ? 3 : width / fontScale >= 260 ? 2 : 1;
+  const options = kinds.filter((kind) => {
+    if (!totals) return kind === "income" || kind === "expense";
+    return kind !== "investment" || currency === "IDR" || portfolioEnabled();
+  });
+  const available = Math.min(width, 590) - 2 * space.page;
+  const columns =
+    !investments && options.length >= 3 && available >= 3 * 102 * fontScale + 2 * space.sm
+      ? 3
+      : available >= 2 * 102 * fontScale + space.sm
+        ? 2
+        : 1;
+  function tile(icon: SymbolName & keyof typeof tones, label: string, onPress: () => void) {
+    const tone = tones[icon];
+    return (
+      <Button
+        key={icon}
+        onPress={onPress}
+        style={[styles.tile, { flexBasis: columns === 3 ? "31%" : columns === 2 ? "47%" : "100%" }]}
+      >
+        <View style={[styles.tileIcon, { backgroundColor: tone.surface }]}>
+          <Icon name={icon} size={24} tint={tone.ink} />
+        </View>
+        <Text style={styles.tileLabel}>{label}</Text>
+      </Button>
+    );
+  }
   return (
     <View style={styles.grid}>
-      {kinds
-        .filter((k) => portfolioEnabled() || k !== "investment")
-        .filter((k) => totals || k === "expense" || k === "income")
-        .map((kind) => (
-          <Button
-            key={kind}
-            onPress={() => show(kind)}
-            style={[
-              styles.tile,
-              { flexBasis: columns === 3 ? "31%" : columns === 2 ? "47%" : "100%" },
-            ]}
-          >
-            <Icon name={kind} size={29} tint={kind === "income" ? color.positive : color.action} />
-            <Text style={[ui.label, styles.center]}>{t[kind]}</Text>
-          </Button>
-        ))}
+      {investments
+        ? [
+            tile("investment", t.stock, () => show("idx")),
+            tile("gold", t.priceGold, () => show({ bullion: "" })),
+          ]
+        : options.map((kind) => tile(kind, t[kind], () => show(kind)))}
     </View>
   );
 }
 
+type EntryDraft = {
+  account?: string;
+  destination?: string;
+  category: string;
+  digits: string;
+  fee: string;
+  date: string;
+  time: string;
+  merchant: string;
+  note: string;
+  tags: string;
+  details: boolean;
+  advance: string;
+  split: boolean;
+  parts: Record<string, string>;
+  fund: Fund | null;
+};
+
+export function EntrySheet({ panel }: { panel: "income" | "expense" | "transfer" | "chooser" }) {
+  const { t, show } = useDemo();
+  const [drafts, setDrafts] = useRestoredState<Partial<Record<Kind, EntryDraft>>>("entries", {});
+  return (
+    <Sheet full={panel !== "chooser"} title={panel === "chooser" ? t.choose : t.add}>
+      {panel === "chooser" ? (
+        <TypeGrid />
+      ) : (
+        <QuickAdd
+          key={panel}
+          kind={panel}
+          draft={drafts[panel]}
+          onChoose={(draft) => {
+            setDrafts((current) => ({ ...current, [panel]: draft }));
+            show("chooser");
+          }}
+        />
+      )}
+    </Sheet>
+  );
+}
+
 type Props = {
+  draft?: EntryDraft;
+  onChoose?: (draft: EntryDraft) => void;
   kind: Exclude<Kind, "allocation" | "payment" | "investment"> | "refund" | "reimbursement";
   source?: Transaction;
   edit?: Target;
+  changed?: boolean;
   parent?: Transaction;
 };
 export function QuickAdd(props: Props) {
@@ -60,11 +130,30 @@ export function QuickAdd(props: Props) {
 
   return <Form {...props} kind={kind} />;
 }
-function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"] }) {
+function Form({
+  kind,
+  source,
+  edit,
+  changed,
+  parent,
+  draft,
+  onChoose,
+}: Props & { kind: Transaction["kind"] }) {
   const { language, currency: preferred, t, show } = useDemo();
   const access = useAccess();
   const data = access.totals?.activity;
-  const currency = source?.currency ?? parent?.currency ?? preferred;
+  const sessionKey =
+    "entry." +
+    kind +
+    "." +
+    (edit?.id ?? source?.id ?? parent?.id ?? "new") +
+    "." +
+    (edit?.version ?? 0);
+  const draftKey = (name: string) => sessionKey + "." + name;
+  const [currency] = useRestoredState(
+    draftKey("currency"),
+    source?.currency ?? parent?.currency ?? preferred,
+  );
   const [options] = useState(() => {
     try {
       return access.accounts(currency);
@@ -83,57 +172,92 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
   const last = data?.rows.find(
     (r) => r.event.kind === kind && r.event.currency === currency,
   )?.event;
-  const [account, setAccount] = useState(
+  const [account, setAccount] = useRestoredState(
+    draftKey("account"),
     [
+      draft?.account,
       source?.account,
       parent?.account,
       last && "account" in last ? last.account : undefined,
       options[0]?.id,
     ].find((id) => options.some((a) => a.id === id)),
   );
-  const [fund, setFund] = useState<Fund | null>(
-    source && "fromFund" in source ? (source.fromFund ?? null) : null,
+  const [fund, setFund] = useRestoredState<Fund | null>(
+    draftKey("fund"),
+    draft ? draft.fund : source && "fromFund" in source ? (source.fromFund ?? null) : null,
   );
-  const [destination, setDestination] = useState(
-    source?.kind === "transfer" &&
+  const [destination, setDestination] = useRestoredState(
+    draftKey("destination"),
+    draft?.destination ??
+      (source?.kind === "transfer" &&
       options.some((a) => a.id === source.destination && a.id !== account)
-      ? source.destination
-      : options.find((a) => a.id !== account)?.id,
+        ? source.destination
+        : options.find((a) => a.id !== account)?.id),
   );
-  const [digits, setDigits] = useState(source ? String(source.amount) : "");
-  const [pending, setPending] = useState<{ left: number; op: Operator }>();
-  const [fee, setFee] = useState(
-    source?.kind === "transfer" && source.fee ? String(source.fee) : "",
+  const [digits, setDigits] = useRestoredState(
+    draftKey("digits"),
+    draft?.digits ?? (source ? String(source.amount) : ""),
   );
-  const [note, setNote] = useState(source?.note ?? "");
-  const [merchant, setMerchant] = useState(source?.merchant ?? "");
-  const [tags, setTags] = useState(source?.tags ?? "");
-  const [date, setDate] = useState(edit ? source!.date : today);
-  const [time, setTime] = useState(edit ? (source?.time ?? "") : "");
-  const [details, setDetails] = useState(!!edit);
+  const [review, setReview] = useRestoredState(draftKey("review"), false);
+  const [padOpen, setPadOpen] = useRestoredState(draftKey("padOpen"), true);
+  const [fee, setFee] = useRestoredState(
+    draftKey("fee"),
+    draft?.fee ?? (source?.kind === "transfer" && source.fee ? String(source.fee) : ""),
+  );
+  const [note, setNote] = useRestoredState(draftKey("note"), draft?.note ?? source?.note ?? "");
+  const [merchant, setMerchant] = useRestoredState(
+    draftKey("merchant"),
+    draft?.merchant ?? source?.merchant ?? "",
+  );
+  const [tags, setTags] = useRestoredState(draftKey("tags"), draft?.tags ?? source?.tags ?? "");
+  const [date, setDate] = useRestoredState(
+    draftKey("date"),
+    draft?.date ?? (edit ? source!.date : today),
+  );
+  const [time, setTime] = useRestoredState(
+    draftKey("time"),
+    draft?.time ?? (edit ? (source?.time ?? "") : ""),
+  );
+  const [details, setDetails] = useRestoredState(draftKey("details"), draft?.details ?? !!edit);
   const [templates, setTemplates] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState<"from" | "to" | false>(false);
   const [keyboard, setKeyboard] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
-  const [advance, setAdvance] = useState(
-    source?.kind === "expense" && source.advance ? String(source.advance) : "",
+  const [advance, setAdvance] = useRestoredState(
+    draftKey("advance"),
+    draft?.advance ?? (source?.kind === "expense" && source.advance ? String(source.advance) : ""),
   );
-  const [split, setSplit] = useState(source?.kind === "expense" && source.splits.length > 1);
-  const [parts, setParts] = useState<Record<string, string>>(() =>
-    source?.kind === "expense"
-      ? Object.fromEntries(source.splits.map((p) => [p.category, String(p.amount)]))
-      : {},
+  const [split, setSplit] = useRestoredState(
+    draftKey("split"),
+    draft?.split ?? (source?.kind === "expense" && source.splits.length > 1),
+  );
+  const [parts, setParts] = useRestoredState<Record<string, string>>(
+    draftKey("parts"),
+    draft?.parts ??
+      (source?.kind === "expense"
+        ? Object.fromEntries(source.splits.map((p) => [p.category, String(p.amount)]))
+        : {}),
   );
   const linked = kind === "refund" || kind === "reimbursement";
   const transfer = kind === "transfer";
+  const custom = access.totals?.settings.custom;
+  const expenses = [...categories.expense, ...keysFor(custom, "expense")];
+  const splitKeys = [
+    ...expenses,
+    ...Object.keys(parts)
+      .filter(customKey)
+      .filter((k) => !expenses.includes(k)),
+  ];
   const permitted =
     kind === "income"
-      ? categories.income
+      ? [...categories.income, ...keysFor(custom, "income")]
       : kind === "expense"
-        ? categories.expense
+        ? expenses
         : kind === "refund" && parent?.kind === "expense"
-          ? budgetCategories.filter((c) => parent.splits.some((p) => p.category === c))
+          ? [...budgetCategories, ...Object.keys(custom ?? {}).filter(customKey)].filter((c) =>
+              parent.splits.some((p) => p.category === c),
+            )
           : [];
   const labels = access.totals?.settings.labels;
   const choices = [...permitted]
@@ -142,14 +266,16 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
       (a, b) =>
         Number(data?.favorites.includes(b) ?? false) - Number(data?.favorites.includes(a) ?? false),
     );
-  const [category, setCategory] = useState<string>(
-    source?.kind === "expense"
-      ? (source.splits[0]?.category ?? "other")
-      : source && "category" in source
-        ? (source.category ?? "other")
-        : (choices[0] ?? "other"),
+  const [category, setCategory] = useRestoredState<string>(
+    draftKey("category"),
+    draft?.category ??
+      (source?.kind === "expense"
+        ? (source.splits[0]?.category ?? "other")
+        : source && "category" in source
+          ? (source.category ?? "other")
+          : (choices[0] ?? "other")),
   );
-  const main = parentCategory(category);
+  const main = budgetParent(category);
   const goalLabel = (id: string) =>
     data?.book.events.find((e) => e.id === id && e.kind === "purchase")?.merchant ??
     goalName(id, t);
@@ -187,25 +313,8 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
       close.remove();
     };
   }, []);
-  const value = pending
-    ? digits
-      ? calculate(pending.left, pending.op, Number(digits))
-      : null
-    : Number(digits);
+  const value = Number(digits);
   const money = (n: number) => formatMoney(n, currency, language);
-  function operator(op?: Operator) {
-    if (pending && !digits && op) {
-      setPending({ ...pending, op });
-      return;
-    }
-    if (value === null) {
-      setError(t.calcError);
-      return;
-    }
-    setError("");
-    setPending(op ? { left: value, op } : undefined);
-    setDigits(op ? "" : String(value));
-  }
   const field = (
     label: string,
     text: string,
@@ -237,9 +346,9 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
     );
   };
   const canSave =
+    !changed &&
     !!request &&
     !!account &&
-    value !== null &&
     value > 0 &&
     (!transfer || (!!destination && destination !== account));
   function save() {
@@ -253,7 +362,7 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
     }
     const splits =
       kind === "expense" && split
-        ? categories.expense
+        ? splitKeys
             .map((c) => ({ category: c, amount: Number(parts[c] || 0) }))
             .filter((p) => p.amount > 0)
         : undefined;
@@ -263,6 +372,12 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
         (splits && splits.reduce((n, p) => n + p.amount, Number(advance)) !== value))
     ) {
       setError(t.splitError);
+      return;
+    }
+    if (!edit && !linked && !review) {
+      Keyboard.dismiss();
+      setError("");
+      setReview(true);
       return;
     }
     try {
@@ -348,13 +463,88 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
             : t.repay;
   if (transfer && options.length < 2)
     return <EmptyState title={t.transfer} detail={t.twoAccounts} icon="transfer" />;
+  if (review) {
+    const rows = [
+      [transfer ? t.source : t.account, options.find((a) => a.id === account)?.name],
+      ...(transfer
+        ? [
+            [t.destination, options.find((a) => a.id === destination)?.name],
+            [t.fee, money(Number(fee))],
+            [t.totalDebit, money(value + Number(fee))],
+          ]
+        : split
+          ? splitKeys
+              .filter((c) => Number(parts[c]) > 0)
+              .map((c) => [t[c], money(Number(parts[c]))])
+          : [[t.category, t[category as keyof typeof t]]]),
+      [t.goal, fund ? goalLabel(fund.goal) : ""],
+      [t.advance, Number(advance) > 0 ? money(Number(advance)) : ""],
+      [t.date, [displayDate(date, language), time].filter(Boolean).join(" · ")],
+      [t.merchant, merchant],
+      [t.note, note],
+      [t.tags, tags],
+    ];
+    return (
+      <>
+        <View style={[styles.numberBlock, { backgroundColor: color.coffee }]}>
+          <Text style={[ui.label, { color: color.cream }]}>
+            {t[kind]} · {t.amount}
+          </Text>
+          <Text style={[ui.amount, { color: color.cream }]}>{money(value)}</Text>
+        </View>
+        <View style={styles.numberBlock}>
+          {rows.map(([label, text], index) =>
+            text ? (
+              <View
+                key={index}
+                style={[ui.row, { flexWrap: "wrap", justifyContent: "space-between" }]}
+              >
+                <Text style={ui.body}>{label}</Text>
+                <Text style={[ui.label, styles.shrink]}>{text}</Text>
+              </View>
+            ) : null,
+          )}
+        </View>
+        {!!error && (
+          <Text accessibilityRole="alert" style={ui.body}>
+            {error}
+          </Text>
+        )}
+        <Button style={styles.save} disabled={!canSave} onPress={save}>
+          <Text style={[ui.label, styles.inverse]}>{saveText}</Text>
+        </Button>
+        <Button onPress={() => setReview(false)}>
+          <Text style={ui.link}>{t.back}</Text>
+        </Button>
+      </>
+    );
+  }
   return (
     <>
       {!edit && !linked && (
         <View style={ui.row}>
           <Button
             style={[styles.picker, ui.grow]}
-            onPress={() => show("chooser")}
+            onPress={() => {
+              if (!onChoose) return show("chooser");
+              onChoose({
+                account,
+                destination,
+                category,
+                digits,
+                fee,
+                date,
+                time,
+                merchant,
+                note,
+                tags,
+                details,
+                advance,
+                split,
+                parts,
+                fund,
+              });
+            }}
             accessibilityLabel={t.choose}
           >
             <Icon
@@ -369,7 +559,6 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
             kind === "expense" &&
             !source &&
             !digits &&
-            !pending &&
             !merchant &&
             !note &&
             !details && (
@@ -396,34 +585,53 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
           </Button>
         ))}
       {kind === "refund" && <Text style={ui.body}>{t.refundHint}</Text>}
-      {pending && (
-        <Text style={ui.body}>
-          {money(pending.left)} {pending.op}{" "}
-          {pending.op === "×" || pending.op === "÷" ? digits : money(Number(digits))}
-        </Text>
-      )}
-      <View style={[styles.picker, { paddingVertical: 6 }]}>
-        <Text
-          accessibilityLiveRegion="polite"
-          style={[styles.amount, ui.grow, (digits.length > 10 || compact) && styles.longAmount]}
-        >
-          {value === null ? (digits ? t.calcError : money(pending?.left ?? 0)) : money(value)}
-        </Text>
-        {pending && (
-          <Button accessibilityLabel={t.calculate} onPress={() => operator()}>
-            <Text style={ui.heading}>=</Text>
+      <View style={styles.numberBlock}>
+        <View style={ui.row}>
+          <Button
+            style={ui.grow}
+            accessibilityLabel={t.amount}
+            accessibilityState={{ expanded: padOpen && !keyboard }}
+            onPress={() => {
+              Keyboard.dismiss();
+              setPadOpen(keyboard || !padOpen);
+            }}
+          >
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.amount, (digits.length > 10 || compact) && styles.longAmount]}
+            >
+              {money(value)}
+            </Text>
           </Button>
+          <Button
+            accessibilityLabel={t.clear}
+            onPress={() => {
+              setDigits("");
+              setPadOpen(true);
+              setError("");
+              Keyboard.dismiss();
+            }}
+          >
+            <Icon name="close" size={19} />
+          </Button>
+        </View>
+        {language === "id" && currency === "IDR" && !!digits && (
+          <Text style={[ui.body, { fontSize: 13, textAlign: "center" }]}>{terbilang(value)}</Text>
         )}
-        <Button
-          accessibilityLabel={t.clear}
-          onPress={() => {
-            setDigits("");
-            setPending(undefined);
-            setError("");
-          }}
-        >
-          <Icon name="close" size={19} />
-        </Button>
+        {padOpen && !keyboard && (
+          <>
+            <Keypad
+              value={digits}
+              onChange={(v) => {
+                setDigits(v);
+                setError("");
+              }}
+            />
+            <Button onPress={() => setPadOpen(false)}>
+              <Text style={ui.link}>{t.finishAmount}</Text>
+            </Button>
+          </>
+        )}
       </View>
       {!!choices.length && !split && (
         <View style={styles.grid}>
@@ -443,12 +651,17 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
               <Icon
                 name={
                   labels?.[c as keyof typeof labels]?.icon ??
+                  (customKey(c) ? custom?.[c]?.icon : undefined) ??
                   parentCategory(c) ??
                   categories.income.find((k) => k === c) ??
                   "other"
                 }
                 tint={
-                  category === c || (kind === "expense" && main === c) ? color.cream : color.coffee
+                  category === c || (kind === "expense" && main === c)
+                    ? color.cream
+                    : customKey(c)
+                      ? custom?.[c]?.color
+                      : color.coffee
                 }
               />
               <Text
@@ -464,9 +677,19 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
           ))}
         </View>
       )}
+      {data && !split && (kind === "expense" || kind === "income") && (
+        <CustomCategory kind={kind} onSave={setCategory} />
+      )}
       {!details && !split && kind === "expense" && main && category !== main && (
         <Text style={ui.body}>
-          {t.subcategory} · {t[budgetCategories.find((c) => c === category) ?? "other"]}
+          {t.subcategory} ·{" "}
+          {
+            t[
+              customKey(category)
+                ? category
+                : (budgetCategories.find((c) => c === category) ?? "other")
+            ]
+          }
         </Text>
       )}
       {!details && fund && data && (
@@ -506,6 +729,10 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
           </View>
           {accountsOpen && accounts(accountsOpen === "to")}
           {field(t.fee, fee, setFee, true, t.fee + " · " + (currency === "IDR" ? "IDR" : "¢"))}
+          <View style={[ui.row, { flexWrap: "wrap" }]}>
+            <Text style={[ui.body, ui.grow]}>{t.totalDebit}</Text>
+            <Text style={ui.amount}>{money(value + Number(fee))}</Text>
+          </View>
         </>
       ) : (
         <View style={ui.row}>
@@ -531,7 +758,7 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
         </Button>
       )}
       {details && (
-        <>
+        <View style={styles.numberBlock}>
           <Text style={ui.label}>
             {t.date} · {t.time}
           </Text>
@@ -543,7 +770,13 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
           {kind === "expense" && !split && main && (
             <Choice
               label={t.subcategory}
-              options={[[main, t.general], ...subcategories[main].map((k) => [k, t[k]] as const)]}
+              options={[
+                [main, t.general],
+                ...[
+                  ...(customKey(main) ? [] : subcategories[main as keyof typeof subcategories]),
+                  ...keysFor(custom, "expense", main),
+                ].map((k) => [k, t[k]] as const),
+              ]}
               value={category}
               select={setCategory}
             />
@@ -599,7 +832,7 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
               {split && (
                 <>
                   <Text style={ui.body}>{t.splitHint}</Text>
-                  {categories.expense.map((c) => (
+                  {splitKeys.map((c) => (
                     <View style={ui.row} key={c}>
                       <Text style={[ui.label, ui.grow]}>{t[c]}</Text>
                       <View style={ui.grow}>
@@ -624,43 +857,62 @@ function Form({ kind, source, edit, parent }: Props & { kind: Transaction["kind"
               {(!!data || split) && <Text style={ui.body}>{t.minorHint}</Text>}
             </>
           )}
-        </>
+        </View>
       )}
       {(!transfer || details) && field(t.note, note, setNote, false, t.noteHint)}
-      {!keyboard && (
-        <Keypad
-          value={digits}
-          onChange={(v) => {
-            setDigits(v);
-            setError("");
-          }}
-          onOperator={operator}
-        />
-      )}
       {(!!error || !account || !request) && (
         <Text style={[ui.body, styles.center, { color: color.negative }]} accessibilityRole="alert">
           {error || t.dbError}
         </Text>
       )}
-      <Button style={{ backgroundColor: color.coffee }} disabled={!canSave} onPress={save}>
-        <Text style={[ui.label, canSave && styles.inverse]}>{saveText}</Text>
+      {changed && source && (
+        <View style={styles.numberBlock}>
+          <Text accessibilityRole="alert" style={[ui.label, { color: color.negative }]}>
+            {t.changedDraft}
+          </Text>
+          <Text style={ui.amount}>
+            {formatMoney(source.amount, source.currency, language)} · {source.date}
+          </Text>
+          <Text style={ui.body}>{[source.merchant, source.note].filter(Boolean).join(" · ")}</Text>
+        </View>
+      )}
+      <Button style={styles.save} disabled={!canSave} onPress={save}>
+        <Text style={[ui.label, canSave && styles.inverse]}>
+          {edit || linked ? saveText : t.reviewTransaction}
+        </Text>
       </Button>
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  numberBlock: {
+    gap: space.md,
+    backgroundColor: color.paper,
+    padding: space.md,
+    borderRadius: radius.card,
+  },
+  save: { backgroundColor: color.coffee, minHeight: 52, borderRadius: 17 },
   picker: {
     ...ui.row,
     paddingHorizontal: space.md,
-    backgroundColor: color.sand,
+    backgroundColor: color.paper,
     borderRadius: radius.key,
   },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  tile: { flexGrow: 1, gap: 8, minHeight: 96, backgroundColor: color.sand, padding: space.sm },
+  grid: { flexDirection: "row", flexWrap: "wrap", columnGap: space.sm, rowGap: space.page },
+  tile: { flexGrow: 1, gap: space.sm, paddingVertical: space.xs },
+  tileIcon: { ...ui.center, width: 50, height: 50, borderRadius: 18 },
+  tileLabel: { ...ui.label, fontSize: 13, textAlign: "center" },
   amount: { ...ui.amount, fontSize: 28, letterSpacing: -0.6, paddingHorizontal: 4 },
   longAmount: { fontSize: 21 },
-  choice: { flexGrow: 1, flexBasis: "21%", padding: 6, gap: 4, backgroundColor: color.sand },
+  choice: {
+    flexGrow: 1,
+    flexBasis: "21%",
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    gap: 6,
+    backgroundColor: color.paper,
+  },
   half: { flexBasis: "45%" },
   selected: { backgroundColor: color.coffee },
   category: { fontFamily: font.bold, fontSize: 12, color: color.ink, textAlign: "center" },

@@ -1,6 +1,61 @@
 export type Currency = "IDR" | "USD";
 export const accountTypes = ["bank", "cashAccount", "ewallet", "rdn", "asset"] as const;
 export type AccountType = (typeof accountTypes)[number];
+export type CustomKey = `cat:${string}`;
+export const categoryIcons = [
+  "food",
+  "coffee",
+  "transport",
+  "other",
+  "salary",
+  "gift",
+  "bonus",
+  "home",
+  "investment",
+  "wallet",
+] as const;
+export type CustomCategories = Record<
+  CustomKey,
+  { label: string; icon: (typeof categoryIcons)[number]; color: string; archived: boolean }
+>;
+export function customKey(k: string): k is CustomKey {
+  return (
+    typeof k === "string" &&
+    /^cat:(income|expense(?::(?:coffee|food|transport|other|[a-f0-9]{32}))?):[a-f0-9]{32}$/.test(
+      k,
+    ) &&
+    !k.includes("::")
+  );
+}
+export function budgetParent(k: string) {
+  if (!customKey(k)) return parentCategory(k);
+  const fields = k.split(":");
+  if (fields[1] !== "expense") return undefined;
+  return fields.length === 3 ? k : fields[2].length === 32 ? "cat:expense:" + fields[2] : fields[2];
+}
+export function validateCategories(items: CustomCategories) {
+  check(
+    items && typeof items === "object" && !Array.isArray(items) && Object.keys(items).length <= 300,
+    "Invalid categories",
+  );
+  for (const [id, item] of Object.entries(items)) {
+    check(
+      customKey(id) &&
+        item &&
+        Object.keys(item).length === 4 &&
+        typeof item.label === "string" &&
+        item.label.trim() &&
+        item.label.length <= 32 &&
+        categoryIcons.includes(item.icon) &&
+        typeof item.color === "string" &&
+        /^#[0-9a-f]{6}$/i.test(item.color) &&
+        typeof item.archived === "boolean",
+      "Invalid category",
+    );
+    const parent = budgetParent(id);
+    if (parent && customKey(parent)) check(items[parent], "Missing category parent");
+  }
+}
 export type Account = {
   id: string;
   name: string;

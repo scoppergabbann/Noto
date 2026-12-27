@@ -31,13 +31,16 @@ export const defaultJumatBerkah: JumatBerkah = { enabled: false, time: "09:00" }
 export function validJumatTime(time: unknown): time is string {
   return typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
 }
+export const inactivityDefaults = { recording: true, syncing: true };
 export type Reminders = {
+  inactivity?: typeof inactivityDefaults;
   enabled: Topic[];
   schedules: Schedule[];
   checked?: number;
   jumatBerkah?: JumatBerkah;
 };
 export type RoutineAction =
+  | { action: "inactivity"; key: keyof typeof inactivityDefaults; enabled: boolean }
   | { action: "check" }
   | { action: "toggle"; topic: Topic; enabled: boolean }
   | { action: "jumatBerkah"; enabled: boolean; time: string }
@@ -106,7 +109,10 @@ export function applyRoutine(
     book.events.push(entry);
     finish(s, "posted", entry.id);
   }
-  if (c.action === "toggle") {
+  if (c.action === "inactivity") {
+    check((c.key === "recording" || c.key === "syncing") && typeof c.enabled === "boolean", "Invalid reminder");
+    data.inactivity = { ...inactivityDefaults, ...data.inactivity, [c.key]: c.enabled };
+  } else if (c.action === "toggle") {
     check(topics.includes(c.topic), "Unknown reminder");
     data.enabled = data.enabled.filter((t) => t !== c.topic);
     if (c.enabled) data.enabled.push(c.topic);
@@ -165,7 +171,7 @@ export function applyRoutine(
     }
     data.checked = now;
   }
-  if (data.schedules.length || c.action === "toggle" || c.action === "jumatBerkah")
+  if (data.schedules.length || c.action === "inactivity" || c.action === "toggle" || c.action === "jumatBerkah")
     db.runSync(
       "INSERT INTO reminder_state(owner,data) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET data=excluded.data",
       owner,

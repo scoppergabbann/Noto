@@ -2,22 +2,32 @@ import { StyleSheet } from "react-native";
 
 export const color = {
   ivory: "#FAF9F7",
+  canvas: "#F7F7F5",
   paper: "#FFFFFF",
-  ink: "#30231D",
+  ink: "#302821",
   coffee: "#493628",
-  caramel: "#AD6338",
-  action: "#924B24",
-  sand: "#F1E5D8",
-  line: "#EBE2DB",
-  muted: "#715F54",
+  caramel: "#AA6035",
+  action: "#904923",
+  sand: "#EFE5D9",
+  line: "#E9E5E0",
+  muted: "#6D655E",
   cream: "#FFF8EE",
   gold: "#F3A551",
   green: "#52866B",
   terracotta: "#C66B54",
   progress: "#91A477",
-  positive: "#397052",
-  negative: "#A9442F",
+  positive: "#217354",
+  negative: "#AD3C30",
   holiday: "#B42318",
+};
+
+export const iconTone = {
+  peach: { ink: "#AA462D", surface: "#FCEAE4" },
+  mint: { ink: color.positive, surface: "#E2F4EB" },
+  blue: { ink: "#365F9C", surface: "#E6EFFD" },
+  teal: { ink: "#216D72", surface: "#DFF2F1" },
+  amber: { ink: "#905C17", surface: "#FFF0D6" },
+  rose: { ink: "#974264", surface: "#FAE8EF" },
 };
 
 export const font = {
@@ -28,9 +38,9 @@ export const font = {
 };
 
 export const space = { xs: 4, sm: 8, md: 12, page: 16, lg: 20, xl: 24 };
-export const radius = { key: 12, card: 18, sheet: 26 };
+export const radius = { key: 12, card: 22, sheet: 26 };
 export const shadow = {
-  boxShadow: "0 3px 10px rgba(73,54,40,0.06), 0 1px 2px rgba(73,54,40,0.04)",
+  boxShadow: "0 4px 16px rgba(57,40,23,0.045)",
 };
 export const ui = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.sm },

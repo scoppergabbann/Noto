@@ -1,8 +1,9 @@
 import { gcm } from "@noble/ciphers/aes.js";
 import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { stable } from "../../../shared/finance/sync";
 import { strFromU8 } from "fflate";
-import { calendarDay, check, key, summarize, type Currency } from "../../../shared/finance";
+import { calendarDay, check, key, summarize, type Currency ,categoryIcons,validateCategories,type CustomCategories} from "../../../shared/finance";
 import { atomic, migrate, type Database } from "./schema";
 import { clearDemo, readBook, validateBook, Ledger } from "./ledger";
 import { categories, projectActivity } from "./activity";
@@ -10,26 +11,19 @@ import { projectHome } from "./home";
 import { defaultJumatBerkah, readReminders, topics, validJumatTime } from "./routines";
 import { validateRule } from "../../../shared/finance/recurrence";
 
-export const icons = [
-  "food",
-  "coffee",
-  "transport",
-  "other",
-  "salary",
-  "gift",
-  "bonus",
-  "home",
-  "investment",
-  "wallet",
-] as const;
+export const icons=categoryIcons;
 export type Category = (typeof categories)[keyof typeof categories][number];
 export type Options = {
+  custom?:CustomCategories;
   name: string;
   language: "en" | "id";
   currency: Currency;
   labels: Partial<
     Record<Category, { label: string; icon: (typeof icons)[number]; archived: boolean }>
   >;
+  // Optional, per-profile display targets. Allocations remain the source of balances.
+  maskBalances?: boolean;
+  savingTargets?: { currency: Currency; goal: string; amount: number }[];
   floor?: string;
 };
 export function options(db: Database, owner: string): Options {
@@ -47,7 +41,24 @@ export function saveOptions(db: Database, owner: string, p: Options) {
       ["USD", "IDR"].includes(p.currency),
     "Invalid preferences",
   );
+  check(p.maskBalances === undefined || typeof p.maskBalances === "boolean", "Invalid balance setting");
+  if(p.custom!==undefined)validateCategories(p.custom);
   if (p.floor) calendarDay(p.floor);
+  if (p.savingTargets !== undefined) {
+    const seen = new Set<string>();
+    check(Array.isArray(p.savingTargets), "Invalid targets");
+    for (const item of p.savingTargets) {
+      check(
+        item && ["IDR", "USD"].includes(item.currency) &&
+          typeof item.goal === "string" && item.goal.trim().length > 0 &&
+          item.goal.length <= 100 && Number.isSafeInteger(item.amount) && item.amount > 0,
+        "Invalid saving target",
+      );
+      const id = item.currency + ":" + item.goal;
+      check(!seen.has(id), "Duplicate saving target");
+      seen.add(id);
+    }
+  }
   for (const [k, v] of Object.entries(p.labels)) {
     check(
       [...categories.expense, ...categories.income].some((c) => k === c) &&
@@ -60,11 +71,17 @@ export function saveOptions(db: Database, owner: string, p: Options) {
     );
   }
   check(!p.labels.other?.archived, "Other is required");
-  db.runSync(
-    "INSERT INTO profile_options(owner,data) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET data=excluded.data",
-    owner,
-    JSON.stringify(p),
-  );
+  const write = () => {
+    if (p.custom && stable(p.custom) !== stable(options(db, owner).custom ?? {}))
+      db.runSync("UPDATE sync_queue SET dirty=1 WHERE owner=?", owner);
+    db.runSync(
+      "INSERT INTO profile_options(owner,data) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET data=excluded.data",
+      owner,
+      JSON.stringify(p),
+    );
+  };
+  if (db.isInTransactionSync()) write();
+  else atomic(db, write);
 }
 type Value = string | number | null;
 const tables = {
@@ -96,6 +113,18 @@ function rows(db: Database, owner: string) {
 }
 const header = "NotoDemo/v1";
 type Random = () => Uint8Array;
+export function saveResume(db:Database, owner:string, secret:string, state:string, random:Random) {
+  const body=seal(utf8ToBytes(state),secret,"resume/v1/"+owner,random);
+  db.runSync("INSERT OR REPLACE INTO ui_resume(owner,body) VALUES(?,?)",owner,body);
+}
+
+export function takeResume(db:Database, owner:string, secret:()=>string) {
+  const [row]=db.getAllSync<{body:string}>("SELECT body FROM ui_resume WHERE owner=?",owner);
+  if(!row) return null;
+  db.runSync("DELETE FROM ui_resume WHERE owner=?",owner);
+  return strFromU8(unseal(row.body,secret(),"resume/v1/"+owner));
+}
+
 function seal(data: Uint8Array, secret: string, context: string, random: Random) {
   const iv = random().slice(0, 12);
   const encrypted = gcm(hexToBytes(secret), iv, utf8ToBytes(header + "/" + context)).encrypt(data);
@@ -280,6 +309,7 @@ function load(
       JSON.stringify({
         enabled: [],
         schedules: reminders.schedules,
+        inactivity: { recording: false, syncing: false },
         jumatBerkah: {
           enabled: false,
           time: validJumatTime(reminders.jumatBerkah?.time)
@@ -338,6 +368,18 @@ export function prepareRestore(
     day: string;
     data: Tables;
   };
+  return prepareData(db, owner, secret, random, open, targetDay, day, data);
+}
+function prepareData(
+  db: Database,
+  owner: string,
+  secret: string,
+  random: Random,
+  open: Sandbox,
+  targetDay: string,
+  day: string,
+  data: Tables,
+) {
   calendarDay(day);
   const test = open();
   let report;
@@ -375,6 +417,127 @@ export function prepareRestore(
         check(before === digest(rows(db, owner)), "Target has changed");
         const result = load(db, owner, data, secret, random, day);
         check(JSON.stringify(result) === JSON.stringify(report), "Restore mismatch");
+      }),
+  };
+}
+
+// Portable links identify the original posting as well as its current content.
+// Never attach a receipt to a reused ID or replace a local document.
+function fileLinks(db: Database, owner: string) {
+  const events = readBook(db, owner).events;
+  const first = new Map(
+    db
+      .getAllSync<{
+        event_id: string;
+        recorded_at: string;
+      }>("SELECT event_id,recorded_at FROM journal WHERE owner=? AND version=1", owner)
+      .map((r) => [r.event_id, r.recorded_at]),
+  );
+  return new Map(
+    events.map((e) => [
+      e.id,
+      { event: e, hash: bytesToHex(sha256(utf8ToBytes(stable([first.get(e.id), e])))) },
+    ]),
+  );
+}
+export function attachmentDigest(db: Database, owner: string) {
+  const rows = db.getAllSync(
+    "SELECT event_id,body FROM attachments WHERE owner=? ORDER BY event_id",
+    owner,
+  );
+  return rows.length ? bytesToHex(sha256(utf8ToBytes(JSON.stringify(rows)))) : "";
+}
+export function cloudPack(
+  db: Database,
+  owner: string,
+  day: string,
+  secret: string,
+  random: Random,
+  recovery: string,
+  context: string,
+  filesOnly: boolean,
+) {
+  const data = atomic(db, () => rows(db, owner));
+  check(
+    data.journal.every((row) => row[3] === "local"),
+    "Demo cannot upload",
+  );
+  unpackAttachments(data, owner, secret);
+  const links = fileLinks(db, owner);
+  const documents = data.attachments.flatMap(([id, body]) => {
+    const link = links.get(String(id));
+    return link ? [[id, link.hash, ...(filesOnly ? [body] : [])]] : [];
+  });
+  const bytes = utf8ToBytes(JSON.stringify({ day, documents, data: filesOnly ? undefined : data }));
+  check(bytes.length <= 6000000, "Archive too large");
+  return hexToBytes(seal(bytes, recovery, context, random));
+}
+export function cloudPreview(
+  db: Database,
+  owner: string,
+  secret: string,
+  random: Random,
+  open: Sandbox,
+  day: string,
+  recovery: string,
+  context: string,
+  bytes: Uint8Array,
+  filesOnly: boolean,
+) {
+  check(bytes.length <= 6000028, "Archive too large");
+  const pack = JSON.parse(strFromU8(unseal(bytesToHex(bytes), recovery, context))) as {
+    day: string;
+    documents: string[][];
+    data?: Tables;
+  };
+  calendarDay(pack.day);
+  check(
+    !!pack.data !== filesOnly && pack.day <= day && Array.isArray(pack.documents),
+    "Invalid archive",
+  );
+  if (pack.data)
+    check(
+      pack.data.journal.every((row) => row[3] === "local"),
+      "Demo cannot restore",
+    );
+  const full = pack.data
+    ? prepareData(db, owner, secret, random, open, day, pack.day, pack.data)
+    : undefined;
+  const before = full?.before ?? localDigest(db, owner);
+  const existing = new Set(
+    db
+      .getAllSync<{ event_id: string }>("SELECT event_id FROM attachments WHERE owner=?", owner)
+      .map((r) => r.event_id),
+  );
+  const links = fileLinks(db, owner);
+  const saved = new Map(pack.data?.attachments.map(([id, body]) => [String(id), String(body)]));
+  const missing = pack.documents.flatMap(([id, hash, content]) => {
+    const link = links.get(id);
+    if (!link || link.hash !== hash || existing.has(id)) return [];
+    const data = hexToBytes(filesOnly ? content : saved.get(id)!);
+    check(data.length > 0 && data.length <= 512403, "Invalid document");
+    if (link.event.kind === "gold") {
+      check(["buy", "opening"].includes(link.event.action), "Invalid bullion link");
+      decodeRecord(data);
+    } else check(data.length <= 512000, "Invalid receipt");
+    return [{ id, data }];
+  });
+  return {
+    before,
+    full,
+    day: pack.day,
+    count: full?.report.attachments ?? pack.documents.length,
+    missing: missing.length,
+    restoreFiles: () =>
+      atomic(db, () => {
+        check(missing.length && digest(rows(db, owner)) === before, "Stale receipt preview");
+        for (const { id, data } of missing)
+          db.runSync(
+            "INSERT INTO attachments(owner,event_id,body) VALUES(?,?,?)",
+            owner,
+            id,
+            seal(data, secret, owner + "/" + id, random),
+          );
       }),
   };
 }

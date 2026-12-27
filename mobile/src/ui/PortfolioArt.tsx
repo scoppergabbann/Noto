@@ -1,35 +1,14 @@
 import { SvgXml } from "react-native-svg";
-const PeaksXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 100" preserveAspectRatio="none">
-<defs>
- <linearGradient id="sky"><stop stop-color="#603e2b"/><stop offset=".65" stop-color="#543326"/><stop offset="1" stop-color="#794328"/></linearGradient>
- <radialGradient id="mist"><stop stop-color="#fcb758" stop-opacity=".8"/><stop offset="1" stop-color="#fb9636" stop-opacity="0"/></radialGradient>
- <linearGradient id="fog" x2="0" y2="1"><stop stop-color="#9c5130"/><stop offset="1" stop-color="#f2ac5e"/></linearGradient>
- <linearGradient id="fade" x2="0" y2="1"><stop offset=".74" stop-color="#493628" stop-opacity="0"/><stop offset="1" stop-color="#493628"/></linearGradient>
- <linearGradient id="shade"><stop stop-color="#603e2b"/><stop offset=".55" stop-color="#543326"/><stop offset=".62" stop-color="#543326" stop-opacity=".87"/><stop offset=".76" stop-color="#543326" stop-opacity="0"/></linearGradient>
- <path id="fir" d="M0 0l-2 6 1-1-2 5 1-1-2 5h8L2 9l1 1-2-5 1 1Z"/>
-</defs>
-<path fill="url(#sky)" d="M0 0h360v100H0z"/>
-<ellipse cx="302" cy="61" rx="110" ry="67" fill="url(#mist)"/>
-<g fill="none" stroke="#ffc97e" stroke-width=".8" opacity=".75">
- <path d="M219 34h29l5-2h18m44-14h22l4-2h19M230 24h18m63 3h18M201 39h26"/>
- <path d="M259 15q3-1 5 2 1-4 5-4m-20 7q2-1 4 1 1-3 4-3" stroke-width="1.1"/>
-</g>
-<path fill="#d28a4c" d="M164 81l53-28 6 2 20-13 17 9 25-12 34 12 29-20 12 6v63H164Z"/>
-<path fill="url(#fog)" d="M162 98l59-27 23-14 9 2 21-17 6-2 17-19 13 13 4 1 19 17 9 2 18 12v34Z"/>
-<path fill="#ffcb79" d="M235 62l18-3 21-17 6-2 17-19-7 14-7 5-4 8-1-5-7 9-4-1-14 11Zm62-41 13 13 4 1 11 11-13-8-3 1-8-9Z"/>
-<path fill="#743e28" d="M297 21l4 9 11 14-7-4 10 15-8-5-11-16-4 1ZM288 45l-10 11-12 5 15-4Z"/>
-<path fill="#8e5031" d="M176 100l34-22 19-4 21-11 14 3 13 4 26-14 13-3 26-13 18 5v55Z"/>
-<path fill="#603824" stroke="#d9924f" stroke-width=".8" d="M130 101l53-18 27-6 19 2 14-4 22 3 46-14 31-11 20-4v54Z"/>
-<g fill="#412a20">
- <path d="M158 100l53-14 22-2 13 2 26-4 38-1 50-19v38Z"/>
- <use href="#fir" x="303" y="69"/><use href="#fir" x="309" y="71"/><use href="#fir" x="317" y="65"/><use href="#fir" x="324" y="62"/><use href="#fir" x="329" y="65"/>
- <use href="#fir" transform="translate(336 53) scale(1.6)"/><use href="#fir" x="342" y="58"/><use href="#fir" transform="translate(349 43) scale(2)"/><use href="#fir" transform="translate(357 50) scale(1.6)"/>
-</g>
-<path d="M0 0h360v100H0z" fill="url(#shade)"/>
-<path d="M0 0h360v100H0z" fill="url(#fade)"/>
-</svg>`;
-export function Peaks() {
-  return <SvgXml xml={PeaksXml} width="100%" height="100%" />;
+const arches = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 100" preserveAspectRatio="none">
+<defs><linearGradient id="light" x2=".25" y2="1"><stop stop-color="#FFD092" stop-opacity=".32"/><stop offset="1" stop-color="#FFC584" stop-opacity="0"/></linearGradient></defs>
+<g fill="url(#light)">
+<path d="M222 100V84A100 100 0 0 1 322 -16H360V100Z"/>
+<path d="M250 100V87A82 82 0 0 1 332 5H360V100Z"/>
+<path d="M278 100V90A65 65 0 0 1 343 25H360V100Z"/>
+<path d="M306 100V93A48 48 0 0 1 354 45H360V100Z"/>
+</g></svg>`;
+export function WalletArches() {
+  return <SvgXml xml={arches} width="100%" height="100%" />;
 }
 const BarsXml = `<svg viewBox="0 0 160 114" xmlns="http://www.w3.org/2000/svg">
  <defs>
@@ -62,24 +41,12 @@ const BarsXml = `<svg viewBox="0 0 160 114" xmlns="http://www.w3.org/2000/svg">
 export function Bars() {
   return <SvgXml xml={BarsXml} width="100%" height="100%" />;
 }
-const AnalysisXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 62">
- <defs>
-  <linearGradient id="rim" x2="1" y2="1"><stop stop-color="#ffe3a7"/><stop offset=".6" stop-color="#eea453"/><stop offset="1" stop-color="#b76a35"/></linearGradient>
- </defs>
- <g fill="none" stroke="#c99457" stroke-width=".7" opacity=".52">
-  <path d="M6 50H96M6 39H96M16 28H96M26 17H96" stroke-dasharray="2 3"/>
-  <circle cx="62" cy="32" r="27"/>
- </g>
- <g fill="none" stroke-width="10" transform="rotate(-90 62 32)">
-  <circle cx="62" cy="32" r="17" stroke="#ffc87a" stroke-dasharray="29 110"/>
-  <circle cx="62" cy="32" r="17" stroke="#c67a40" stroke-dasharray="19 110" stroke-dashoffset="-31"/>
-  <circle cx="62" cy="32" r="17" stroke="#f2a956" stroke-dasharray="52.8 110" stroke-dashoffset="-52"/>
- </g>
- <g fill="url(#rim)" stroke="#493628" stroke-width="1.7">
-  <rect x="9" y="41" width="7" height="13" rx="2"/><rect x="18" y="35" width="7" height="19" rx="2"/><rect x="27" y="38" width="7" height="16" rx="2"/><rect x="36" y="26" width="7" height="28" rx="2"/>
- </g>
- <path fill="#ffe1a0" d="M28 9q0 6 5 6-5 0-5 6 0-6-5-6 5 0 5-6"/>
-</svg>`;
+const AnalysisXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 96">
+<g fill="none" stroke-width="12" transform="rotate(-55 79 41)">
+<circle cx="79" cy="41" r="52" stroke="#e9ad76" opacity=".19" stroke-dasharray="231 100"/>
+<circle cx="79" cy="41" r="35" stroke="#ffcf91" opacity=".38" stroke-dasharray="146 80"/>
+<circle cx="79" cy="41" r="18" stroke="#ffc692" opacity=".65" stroke-dasharray="55 60"/>
+</g></svg>`;
 export function Analysis() {
   return <SvgXml xml={AnalysisXml} width="100%" height="100%" />;
 }

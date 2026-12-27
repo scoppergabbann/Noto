@@ -3,6 +3,10 @@ import { color } from "./theme";
 
 const pie = "M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z";
 const paths = {
+  cloud:"M6 18a5 5 0 0 1-.9-9.9A7 7 0 0 1 18.7 9 4.5 4.5 0 0 1 18 18H6Z",
+  shield:"M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5L12 2Zm-3.5 9 2.5 2.5L16 9",
+  globe:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20M12 2C6 7 6 17 12 22 18 17 18 7 12 2Z",
+  bell:"M9 20q3 4 6 0M4 17c3-3 2-5 2-8a6 6 0 0 1 12 0c0 3-1 5 2 8H4Z",
   scan: "M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M3 12h18M8 8h8M8 16h5",
   camera: "M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 0-8 0 4 4 0 0 0 8 0",
   gallery: "M3 4h18v16H3ZM3 16l5-5 5 5 3-3 5 5M16 8h.1",
@@ -20,8 +24,8 @@ const paths = {
   edit: "m4 16 13-13 4 4-13 13-5 1zM14 6l4 4",
   info: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v6M12 7v.2",
   refresh: "M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5",
-  home: "M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
-  activity: "M5 21v-7m7 7V8m7 13V3",
+  home: "M3 11q0-1 .8-1.7l7-6a1.8 1.8 0 0 1 2.4 0l7 6Q21 10 21 11v8a2 2 0 0 1-2 2h-4v-6a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v6H5a2 2 0 0 1-2-2Z",
+  activity: "M5 20v-7M12 20V4M19 20V9",
   wallet:
     "M4 6l13-3v3M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM21 11h-5a2.5 2.5 0 0 0 0 5h5",
   insights: pie,
@@ -32,8 +36,8 @@ const paths = {
   income: "M20 4 4 20M4 9v11h11",
   expense: "M4 20 20 4M9 4h11v11",
   transfer: "M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4",
-  investment: "M3 20h18M5 16v-3m6 3V9m6 7V6M3 9l6-5 4 1 7-3",
-  allocation: pie,
+  investment: "M3 20h18M5 16v-2m6 2v-5m6 5v-3M3 10l6-6 5 4 7-6m-6 0h6v6",
+  allocation: "M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l6-6M17 7V4l3-2v3h3l-3 3h-3Z",
   payment: "M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20M6 15h4",
   lock: "M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM12 14v3",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",

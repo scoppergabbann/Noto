@@ -52,7 +52,8 @@ export function Label({ x }: { x: Piece }) {
       <View style={ui.grow}>
         <Text style={ui.heading}>{name(x.buy.brand)}</Text>
         <Text style={s.small}>
-          {grams(x.buy.weightMg)} × {number(x.count)} keping{date ? " · " + displayDate(date, "id") : ""}
+          {grams(x.buy.weightMg)} × {number(x.count)} keping
+          {date ? " · " + displayDate(date, "id") : ""}
         </Text>
       </View>
     </View>
@@ -123,7 +124,7 @@ export function Trend({
           <Text style={ui.link}>Atur harga ›</Text>
         </Button>
       </View>
-      <Card compact>
+      <Card>
         <View style={s.between}>
           <Text style={ui.amount}>{amount(perGram(x))} / g</Text>
           <Button style={s.action} onPress={() => toggle(!menu)}>

@@ -1,10 +1,13 @@
+import { CustomCategory, keysFor } from "./CustomCategory";
+import { useRestoredState } from "../ui/resume";
 import { useState } from "react";
 import { Text, View, StyleSheet } from "react-native";
 import {
   accountTypes,
   budgetCategories,
   expenseCategories,
-  parentCategory,
+  budgetParent,
+  customKey,
   subcategories,
   summarize,
   type AccountType,
@@ -15,13 +18,17 @@ import { useAccess } from "../ui/access";
 import { type WalletPanel } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
 import { decimal } from "../data/decimal";
-import { color, ui } from "../ui/theme";
-import { locale } from "../ui/copy";
-import { Button } from "../ui/components";
+import { color, radius, space, ui } from "../ui/theme";
+import { displayDate, locale } from "../ui/copy";
+import { Button, Card } from "../ui/components";
 import { Icon } from "../ui/Art";
 import { Action, Choice, Field, Line, styles, useWallet, type Totals } from "./WalletParts";
 import type { WalletCommand } from "../data/ledger";
-import { ActivityRow } from "./Activity";
+import { monthlyBudget } from "../data/home";
+import { activityMonth } from "../data/activity";
+import { JumatSettings } from "./Reminders";
+import { SectionTabs } from "../ui/SectionTabs";
+import { ActivityRow, Calendar, sign } from "./Activity";
 
 type Props = { panel: WalletPanel; totals: Totals };
 function useForm({ panel, totals }: Props) {
@@ -47,12 +54,130 @@ function useForm({ panel, totals }: Props) {
     ) : null,
   };
 }
+function SavingTarget({ panel, totals, goal, saved }: Props & { goal?: string; saved: number }) {
+  const { t, money, goalLabel, summary } = useWallet(totals, panel.currency);
+  const access = useAccess();
+  const { currency } = panel;
+  const targets = totals.settings.savingTargets ?? [];
+  const current = targets.find((v) => v.goal === goal && v.currency === currency);
+  const draft = "Target." + currency + "." + (goal ?? "new") + ".";
+  const [editing, setEditing] = useRestoredState(draft + "editing", false);
+  const [name, setName] = useRestoredState(draft + "name", "");
+  const [amount, setAmount] = useRestoredState(draft + "amount", "");
+  const [removing, confirmRemove] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const key = goal ?? "custom." + name.trim();
+  const percent = current ? Math.min(100, Math.floor((100 * saved) / current.amount)) : 0;
+  function store(remove: boolean) {
+    if (
+      !goal &&
+      (!name.trim() ||
+        summary.goals.has(key) ||
+        targets.some((v) => v.currency === currency && v.goal === key))
+    ) {
+      setFailed(true);
+      return;
+    }
+    const next = targets.filter((v) => v !== current);
+    if (!remove) next.push({ goal: key, currency, amount: Number(amount) });
+    try {
+      access.preferences({ savingTargets: next });
+      setEditing(false);
+      setName("");
+    } catch {
+      setFailed(true);
+    }
+  }
+  return (
+    <>
+      {current && (
+        <>
+          <View
+            style={local.track}
+            accessibilityRole="progressbar"
+            accessibilityLabel={goalLabel(key)}
+            accessibilityValue={{ min: 0, max: 100, now: percent }}
+          >
+            <View
+              style={{ width: `${percent}%`, height: "100%", backgroundColor: color.positive }}
+            />
+          </View>
+          <View style={[ui.row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
+            <Text style={ui.body}>
+              {t.targetValue} · {money(current.amount)}
+            </Text>
+            <Text style={ui.label}>{percent}%</Text>
+          </View>
+          <Text style={saved >= current.amount ? local.success : local.note}>
+            {saved >= current.amount
+              ? t.goalReached
+              : t.savingsGap + " · " + money(current.amount - saved)}
+          </Text>
+        </>
+      )}
+      {editing ? (
+        <View style={local.editor}>
+          {!goal && <Field label={t.name} value={name} set={setName} maxLength={40} />}
+          <Field
+            label={t.targetValue + " · " + currency}
+            value={amount}
+            set={setAmount}
+            numeric={currency !== "IDR"}
+            formatIdr={currency === "IDR"}
+            maxLength={15}
+          />
+          <Text style={ui.body}>
+            {t.targetInfo} {currency === "USD" ? t.minorHint : ""}
+          </Text>
+          {failed && (
+            <Text style={styles.warn} accessibilityRole="alert">
+              {t.checkWallet}
+            </Text>
+          )}
+          {!removing && <Action primary title={t.saveChanges} run={() => store(false)} />}
+          {current &&
+            (removing ? (
+              <>
+                <Text style={ui.body}>{t.targetConfirm}</Text>
+                <View style={ui.row}>
+                  <Button style={ui.grow} onPress={() => confirmRemove(false)}>
+                    <Text style={ui.link}>{t.cancelRestore}</Text>
+                  </Button>
+                  <Button style={ui.grow} onPress={() => store(true)}>
+                    <Text style={[ui.label, styles.warn]}>{t.removeTarget}</Text>
+                  </Button>
+                </View>
+              </>
+            ) : (
+              <Action title={t.removeTarget} run={() => confirmRemove(true)} />
+            ))}
+          <Button onPress={() => setEditing(false)}>
+            <Text style={ui.link}>{t.back}</Text>
+          </Button>
+        </View>
+      ) : (
+        <Button
+          onPress={() => {
+            setFailed(false);
+            confirmRemove(false);
+            setAmount(current ? String(current.amount) : "");
+            setEditing(true);
+          }}
+        >
+          <Text style={ui.link}>{goal ? t.setTarget : t.newGoal}</Text>
+        </Button>
+      )}
+    </>
+  );
+}
+
 export function WalletSheet(props: Props) {
   const { panel, totals } = props;
   const { wallet, id, currency } = panel;
   const {
     summary: s,
     day,
+    language,
     book,
     t,
     show,
@@ -62,22 +187,57 @@ export function WalletSheet(props: Props) {
     accounts,
     name,
   } = useWallet(totals, currency);
+  const [details, toggleDetails] = useState(false);
+  if (
+    (wallet === "adjust" || wallet === "account" || wallet === "archive") &&
+    !accounts.some((a) => a.id === id)
+  )
+    return (
+      <Sheet inline full title={t.account}>
+        <Text style={styles.warn}>{t.checkWallet}</Text>
+      </Sheet>
+    );
   if (wallet === "open" || wallet === "adjust") return <AccountForm {...props} />;
   if (wallet === "allocate") return <AllocationForm {...props} />;
   if (wallet === "budgets" || wallet === "budget") return <Budgets {...props} />;
   if (wallet === "goals") {
+    const goals = new Map(s.goals);
+    for (const target of totals.settings.savingTargets ?? []) {
+      if (target.currency === currency && !goals.has(target.goal)) goals.set(target.goal, 0);
+    }
     const history = book.events
       .filter((e) => e.kind === "allocation" && e.currency === currency && e.date <= day)
       .reverse();
     return (
-      <Sheet title={t.goals}>
-        <Line label={t.cash} value={money(s.cash)} />
-        <Line label={t.protectedFunds} value={money(s.protected)} />
-        <Line label={t.reserve} value={money(s.reserve)} />
-        <Line label={t.spendable} value={money(s.spendable)} />
-        <Line label={t.available} value={money(s.available)} warn={s.available < 0} />
-        <Line label={t.free} value={money(s.free)} warn={s.free < 0} />
-        <Text style={ui.body}>{t.availableInfo}</Text>
+      <Sheet inline full title={t.goals}>
+        <View style={local.accountHero}>
+          <Text style={[ui.label, styles.light]}>{t.free}</Text>
+          <Text style={[ui.title, styles.light]}>{money(s.free)}</Text>
+          <Text style={[ui.label, styles.light]}>
+            {t.available} · {money(s.available)}
+          </Text>
+        </View>
+        <Card compact>
+          <Button
+            accessibilityState={{ expanded: details }}
+            style={ui.row}
+            onPress={() => toggleDetails(!details)}
+          >
+            <Text style={[ui.label, ui.grow]}>{t.balanceDetails}</Text>
+            <View style={{ transform: [{ rotate: details ? "90deg" : "0deg" }] }}>
+              <Icon name="next" size={16} />
+            </View>
+          </Button>
+          {details && (
+            <>
+              <Line label={t.cash} value={money(s.cash)} />
+              <Line label={t.protectedFunds} value={money(s.protected)} />
+              <Line label={t.reserve} value={money(s.reserve)} />
+              <Line label={t.spendable} value={money(s.spendable)} />
+              <Text style={local.note}>{t.availableInfo}</Text>
+            </>
+          )}
+        </Card>
         {Array.from(s.shortages, ([account, value]) => (
           <Line
             key={account}
@@ -89,11 +249,18 @@ export function WalletSheet(props: Props) {
           />
         ))}
         <Action primary title={t.addFund} run={() => show({ wallet: "allocate", currency })} />
-        {!s.allocations.length && <Text style={ui.body}>{t.noGoal}</Text>}
-        {Array.from(s.goals, ([key, total]) =>
-          total > 0 ? (
+        <Card compact>
+          <SavingTarget {...props} saved={0} />
+        </Card>
+        {!goals.size && <Text style={ui.body}>{t.noGoal}</Text>}
+        {Array.from(goals, ([key, total]) =>
+          total > 0 ||
+          totals.settings.savingTargets?.some((v) => v.currency === currency && v.goal === key) ? (
             <View key={key} style={local.box}>
-              <Line label={goalLabel(key)} value={money(total)} />
+              <Line icon="wallet" label={goalLabel(key)} value={money(total)} />
+              {!s.allocations.some((p) => p.fund.goal === key && p.fund.bucket === "reserve") && (
+                <SavingTarget {...props} goal={key} saved={total} />
+              )}
               {s.allocations.map(({ fund, amount }, i) =>
                 fund.goal === key ? (
                   <Line
@@ -120,7 +287,7 @@ export function WalletSheet(props: Props) {
                   (e.toFund ? source(e.toFund) : t.free)
                 }
                 value={money(e.amount)}
-                hint={e.date}
+                hint={displayDate(e.date, language)}
               />
             ),
         )}
@@ -143,12 +310,13 @@ export function WalletSheet(props: Props) {
       (r.event.kind === "transfer" && r.event.destination === id),
   );
   return (
-    <Sheet title={account.name}>
-      <Line
-        label={t[account.type ?? "bank"]}
-        value={money(s.balances.get(account.id)!)}
-        hint={currency}
-      />
+    <Sheet inline full title={account.name}>
+      <View style={local.accountHero}>
+        <Text style={[ui.label, styles.light]}>
+          {t[account.type ?? "bank"]} · {currency}
+        </Text>
+        <Text style={[ui.title, styles.light]}>{money(s.balances.get(account.id)!)}</Text>
+      </View>
       {account.type === "asset" && <Text style={ui.body}>{t.assetNote}</Text>}
       {account.type === "rdn" && <Text style={ui.body}>{t.rdnNote}</Text>}
       {!account.archived && (
@@ -165,19 +333,21 @@ export function WalletSheet(props: Props) {
           />
         ) : null,
       )}
-      <Text style={ui.heading}>{t.accountLog}</Text>
-      {!history.length && !rows.length && <Text style={ui.body}>{t.noneYet}</Text>}
-      {history.map((e) => (
-        <Line
-          key={e.id}
-          label={e.kind === "adjustment" ? t.difference : t.opening}
-          hint={e.date + (e.kind === "adjustment" ? " · " + e.reason : "")}
-          value={money(e.amount)}
-        />
-      ))}
-      {rows.map((row) => (
-        <ActivityRow key={row.id} row={row} recent />
-      ))}
+      <Card compact>
+        <Text style={ui.heading}>{t.accountLog}</Text>
+        {!history.length && !rows.length && <Text style={ui.body}>{t.noneYet}</Text>}
+        {history.map((e) => (
+          <Line
+            key={e.id}
+            label={e.kind === "adjustment" ? t.difference : t.opening}
+            hint={displayDate(e.date, language) + (e.kind === "adjustment" ? " · " + e.reason : "")}
+            value={money(e.amount)}
+          />
+        ))}
+        {rows.map((row) => (
+          <ActivityRow key={row.id} row={row} recent />
+        ))}
+      </Card>
       <Action title={archive} run={() => show({ ...panel, wallet: "archive" })} />
     </Sheet>
   );
@@ -186,8 +356,10 @@ function Archive(props: Props) {
   const { t, show, accounts, error, submit } = useForm(props);
   const a = accounts.find((a) => a.id === props.panel.id)!;
   return (
-    <Sheet title={a.name} onBack={() => show({ ...props.panel, wallet: "account" })}>
-      <Text style={ui.body}>{t.archiveNote}</Text>
+    <Sheet inline title={a.name} onBack={() => show({ ...props.panel, wallet: "account" })}>
+      <Card>
+        <Line icon="wallet" label={a.name} hint={t.archiveNote} />
+      </Card>
       {error}
       <Action
         primary
@@ -200,12 +372,19 @@ function Archive(props: Props) {
 function AccountForm(props: Props) {
   const { panel } = props;
   const { t, book, day, accounts, id, show, money, summary: s, submit, error } = useForm(props);
-  const [name, setName] = useState("");
-  const [type, setType] = useState<AccountType>(panel.broker ? "rdn" : "bank");
-  const [date, setDate] = useState(day);
-  const [reason, setReason] = useState("");
-  const [amount, setAmount] = useState(panel.broker && panel.currency === "IDR" ? "0" : "");
-  const [sign, setSign] = useState("increaseBy");
+  const draft = "Account." + panel.currency + "." + (panel.id ?? "open") + ".";
+  const [name, setName] = useRestoredState(draft + "name", "");
+  const [type, setType] = useRestoredState<AccountType>(
+    draft + "type",
+    panel.broker ? "rdn" : "bank",
+  );
+  const [date, setDate] = useRestoredState(draft + "date", day);
+  const [reason, setReason] = useRestoredState(draft + "reason", "");
+  const [amount, setAmount] = useRestoredState(
+    draft + "amount",
+    panel.broker && panel.currency === "IDR" ? "0" : "",
+  );
+  const [sign, setSign] = useRestoredState(draft + "sign", "increaseBy");
   const account = accounts.find((a) => a.id === panel.id);
   const currency = panel.currency;
   const brokerUsd = panel.broker && currency === "USD";
@@ -250,6 +429,8 @@ function AccountForm(props: Props) {
   const current = account ? s.balances.get(account.id)! : 0;
   return (
     <Sheet
+      inline
+      full
       title={account ? t.adjust : t.newAccount}
       onBack={
         account
@@ -259,56 +440,63 @@ function AccountForm(props: Props) {
             : undefined
       }
     >
-      {account ? (
-        <>
-          <Line label={account.name} value={money(current)} />
-          <Choice
-            value={sign}
-            select={setSign}
-            options={[
-              ["increaseBy", t.increaseBy],
-              ["decreaseBy", t.decreaseBy],
-            ]}
-          />
-        </>
-      ) : (
-        <>
-          <Field label={t.name} value={name} set={setName} />
-          {panel.broker ? (
-            <Text style={ui.label}>{t.broker}</Text>
-          ) : (
+      <Card>
+        {account ? (
+          <>
+            <Line label={account.name} value={money(current)} />
             <Choice
-              label={t.accountType}
-              options={accountTypes.map((k) => [k, t[k]])}
-              value={type}
-              select={(k) => setType(k as AccountType)}
+              value={sign}
+              select={setSign}
+              options={[
+                ["increaseBy", t.increaseBy],
+                ["decreaseBy", t.decreaseBy],
+              ]}
             />
-          )}
-          {asset && <Text style={ui.body}>{t.assetNote}</Text>}
-          {type === "rdn" && <Text style={ui.body}>{t.rdnNote}</Text>}
-        </>
-      )}
-      <Field temporal="date" label={t.dateHint} value={date} set={setDate} />
-      <Field
-        numeric={!brokerUsd && currency !== "IDR"}
-        formatIdr={!brokerUsd && currency === "IDR"}
-        decimal={brokerUsd}
-        label={(account ? t.difference : t.opening) + " · " + currency}
-        value={amount}
-        set={setAmount}
-      />
-      <Text style={ui.body}>{brokerUsd ? t.usdInput : t.minorHint}</Text>
-      {account && <Field label={t.reason} value={reason} set={setReason} />}
+          </>
+        ) : (
+          <>
+            <Field label={t.name} value={name} set={setName} />
+            {panel.broker ? (
+              <Text style={ui.label}>{t.broker}</Text>
+            ) : (
+              <Choice
+                label={t.accountType}
+                options={accountTypes.map((k) => [k, t[k]])}
+                value={type}
+                select={(k) => setType(k as AccountType)}
+              />
+            )}
+            {asset && <Text style={ui.body}>{t.assetNote}</Text>}
+            {type === "rdn" && <Text style={ui.body}>{t.rdnNote}</Text>}
+          </>
+        )}
+      </Card>
+      <Card>
+        <Field temporal="date" label={t.dateHint} value={date} set={setDate} />
+        <Field
+          numeric={!brokerUsd && currency !== "IDR"}
+          formatIdr={!brokerUsd && currency === "IDR"}
+          decimal={brokerUsd}
+          label={(account ? t.difference : t.opening) + " · " + currency}
+          value={amount}
+          set={setAmount}
+        />
+        <Text style={ui.body}>{brokerUsd ? t.usdInput : t.minorHint}</Text>
+        {account && <Field label={t.reason} value={reason} set={setReason} />}
+      </Card>
       {expected === undefined && <Text style={styles.warn}>{t.checkWallet}</Text>}
       {expected !== undefined && preview && (
         <View style={local.box}>
+          <View style={ui.row}>
+            <Icon name="wallet" tint={color.action} />
+            <Text style={[ui.heading, ui.grow]}>{t.impact}</Text>
+          </View>
           {account && (
             <>
               <Line label={t.beforeValue} value={money(expected)} />
               <Line label={t.afterValue} value={money(expected + delta)} />
             </>
           )}
-          <Text style={ui.heading}>{t.impact}</Text>
           {!asset && <Line label={t.cash} value={money(preview.cash)} />}
           <Line
             label={t.netWorth}
@@ -327,7 +515,7 @@ function AccountForm(props: Props) {
           )}
         </View>
       )}
-      <Text style={ui.body}>{t.adjustNote}</Text>
+      <Text style={local.note}>{t.adjustNote}</Text>
       {error}
       {valid && (
         <Action
@@ -373,21 +561,38 @@ function AllocationForm(props: Props) {
   } = useForm(props);
   const positions = s.allocations;
   const specific = positions.findIndex((p) => p.fund.account === panel.id);
-  const [index, setIndex] = useState(specific >= 0 ? String(specific) : (panel.id ?? "0"));
-  const [mode, setMode] = useState(panel.id ? "moveSource" : "addFund");
-  const [target, setTarget] = useState(panel.reserveFor ?? "new");
-  const [name, setName] = useState("");
-  const [bucket, setBucket] = useState("protected");
-  const [account, setAccount] = useState("");
+  const initial = positions[specific >= 0 ? specific : Number(panel.id ?? "0")]?.fund;
+  const [selection, selectSource] = useRestoredState<Fund | null>(
+    "Allocation.source",
+    initial ?? null,
+  );
+  const sourceIndex = positions.findIndex(
+    ({ fund }) =>
+      fund.goal === selection?.goal &&
+      fund.account === selection.account &&
+      fund.bucket === selection.bucket,
+  );
+  const index = String(sourceIndex);
+  const [mode, setMode] = useRestoredState("Allocation.mode", panel.id ? "moveSource" : "addFund");
+  const [target, setTarget] = useRestoredState("Allocation.target", panel.reserveFor ?? "new");
+  const [name, setName] = useRestoredState("Allocation.name", "");
+  const [bucket, setBucket] = useRestoredState("Allocation.bucket", "protected");
+  const [account, setAccount] = useRestoredState("Allocation.account", "");
   function switchMode(next: string) {
     setMode(next);
     setAccount(next === "moveFund" ? (positions[Number(index)]?.fund.account ?? "") : "");
   }
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useRestoredState("Allocation.amount", "");
   const fromFund = mode === "addFund" ? undefined : positions[Number(index)]?.fund;
   const choices = new Map<string, Fund["bucket"]>();
+  for (const item of props.totals.settings.savingTargets ?? []) {
+    if (item.currency === currency && item.goal.startsWith("custom."))
+      choices.set(item.goal, "protected");
+  }
   for (const { fund } of positions) choices.set(fund.goal, fund.bucket);
   for (const [key, debt] of s.debts) if (debt.manual && debt.remaining) choices.set(key, "reserve");
+  const unusedTarget =
+    target.startsWith("custom.") && !positions.some((p) => p.fund.goal === target);
   const goal = target === "new" ? "custom." + name.trim() : target;
   const toFund: Fund | undefined =
     mode === "release"
@@ -397,39 +602,49 @@ function AllocationForm(props: Props) {
         : {
             account: account || null,
             goal,
-            bucket: choices.get(goal) ?? (bucket as Fund["bucket"]),
+            bucket: unusedTarget
+              ? (bucket as Fund["bucket"])
+              : (choices.get(goal) ?? (bucket as Fund["bucket"])),
           };
   const active = accounts.filter((a) => !a.archived && a.type !== "asset");
   const modes = ["addFund", "moveFund", "moveSource", "release"] as const;
   const valid =
     Number(amount) > 0 &&
+    (mode === "addFund" || !!fromFund) &&
+    (!toFund?.account || active.some((a) => a.id === toFund.account)) &&
+    (!toFund || mode === "moveSource" || target === "new" || choices.has(target)) &&
     (!toFund || mode === "moveSource" || target !== "new" || name.trim().length > 0);
   return (
-    <Sheet title={t.allocation} onBack={() => show({ wallet: "goals", currency })}>
-      <Choice
-        options={modes.filter((k) => positions.length || k === "addFund").map((k) => [k, t[k]])}
-        value={mode}
-        select={switchMode}
-      />
-      <Text style={ui.body}>{t.virtual}</Text>
-      {fromFund ? (
+    <Sheet inline full title={t.allocation} onBack={() => show({ wallet: "goals", currency })}>
+      <Card>
         <Choice
-          label={t.sourceFund}
-          options={positions.map(({ fund, amount }, i) => [
-            String(i),
-            source(fund) + " · " + money(amount),
-          ])}
-          value={index}
-          select={(v) => {
-            setIndex(v);
-            if (mode === "moveFund") setAccount(positions[Number(v)].fund.account ?? "");
-          }}
+          options={modes.filter((k) => positions.length || k === "addFund").map((k) => [k, t[k]])}
+          value={mode}
+          select={switchMode}
         />
-      ) : (
-        <Line label={t.free} value={money(s.free)} />
-      )}
+        <Text style={local.note}>{t.virtual}</Text>
+      </Card>
+      <Card>
+        {mode !== "addFund" && !fromFund && <Text style={styles.warn}>{t.chooseFundAgain}</Text>}
+        {mode !== "addFund" ? (
+          <Choice
+            label={t.sourceFund}
+            options={positions.map(({ fund, amount }, i) => [
+              String(i),
+              source(fund) + " · " + money(amount),
+            ])}
+            value={index}
+            select={(v) => {
+              selectSource(positions[Number(v)].fund);
+              if (mode === "moveFund") setAccount(positions[Number(v)].fund.account ?? "");
+            }}
+          />
+        ) : (
+          <Line label={t.free} value={money(s.free)} />
+        )}
+      </Card>
       {mode !== "release" && mode !== "moveSource" && (
-        <>
+        <Card>
           <Choice
             label={t.goal}
             options={[
@@ -439,9 +654,9 @@ function AllocationForm(props: Props) {
             value={target}
             select={setTarget}
           />
-          {target === "new" && (
+          {(target === "new" || unusedTarget) && (
             <>
-              <Field label={t.name} value={name} set={setName} />
+              {target === "new" && <Field label={t.name} value={name} set={setName} />}
               <Choice
                 options={[
                   ["protected", t.protected],
@@ -452,30 +667,35 @@ function AllocationForm(props: Props) {
               />
             </>
           )}
-        </>
+        </Card>
       )}
-      {toFund && (
-        <Choice
-          label={fromFund ? t.destination : t.sourceFund}
-          options={[["", t.global], ...active.map((a) => [a.id, a.name] as const)]}
-          value={account}
-          select={setAccount}
+      <Card>
+        {toFund && (
+          <Choice
+            label={fromFund ? t.destination : t.sourceFund}
+            options={[["", t.global], ...active.map((a) => [a.id, a.name] as const)]}
+            value={account}
+            select={setAccount}
+          />
+        )}
+        <Field
+          numeric={currency !== "IDR"}
+          formatIdr={currency === "IDR"}
+          label={t.amount + " · " + currency}
+          value={amount}
+          set={setAmount}
         />
-      )}
-      <Field
-        numeric={currency !== "IDR"}
-        formatIdr={currency === "IDR"}
-        label={t.amount + " · " + currency}
-        value={amount}
-        set={setAmount}
-      />
-      <Text style={ui.body}>{t.minorHint}</Text>
+        {currency === "USD" && <Text style={local.note}>{t.minorHint}</Text>}
+      </Card>
       {valid && (
-        <Line
-          label={fromFund ? source(fromFund) : t.free}
-          hint={"→ " + (toFund ? source(toFund) : t.free)}
-          value={money(Number(amount))}
-        />
+        <Card compact>
+          <Line
+            icon="wallet"
+            label={fromFund ? source(fromFund) : t.free}
+            hint={"→ " + (toFund ? source(toFund) : t.free)}
+            value={money(Number(amount))}
+          />
+        </Card>
       )}
       {error}
       {valid && (
@@ -503,13 +723,18 @@ function Budgets(props: Props) {
   const { panel } = props;
   const { t, day, book, language, show, money, submit, error } = useForm(props);
   const { currency } = panel;
-  const [month, setMonth] = useState(panel.month ?? day.slice(0, 7));
-  const [category, setCategory] = useState(panel.id ?? "food");
+  const [month, setMonth] = useRestoredState("WalletSheet.month", panel.month ?? day.slice(0, 7));
+  const [category, setCategory] = useRestoredState("WalletSheet.category", panel.id ?? "food");
+  const [calendar, setCalendar] = useRestoredState("WalletSheet.calendar", false);
+  const [selected, select] = useRestoredState("WalletSheet.selected", day);
+  const [alertFailed, setAlertFailed] = useState(false);
   const limits = book.budgets.filter((b) => b.month === month && b.currency === currency);
-  const [value, setValue] = useState(
+  const [value, setValue] = useRestoredState(
+    "WalletSheet.value",
     String(limits.find((b) => b.category === category)?.limit ?? ""),
   );
-  const parent = parentCategory(category);
+  const parent = budgetParent(category);
+  const custom = props.totals.settings.custom;
   const choose = (k: string) => {
     setCategory(k);
     setValue(String(limits.find((b) => b.category === k)?.limit ?? ""));
@@ -530,39 +755,58 @@ function Budgets(props: Props) {
   const s = summarize(book, end.toISOString().slice(0, 10), currency);
   if (panel.wallet === "budget")
     return (
-      <Sheet title={t.budgetNew} onBack={() => show({ wallet: "budgets", month, currency })}>
-        <Text style={ui.heading}>{title}</Text>
-        <Choice
-          label={t.category}
-          options={[...expenseCategories, "fees" as const, "interest" as const].map((k) => [
-            k,
-            t[k],
-          ])}
-          value={parent ?? category}
-          select={choose}
-        />
-        {parent && (
+      <Sheet
+        inline
+        full
+        title={t.budgetNew}
+        onBack={() => show({ wallet: "budgets", month, currency })}
+      >
+        <Card>
+          <View style={ui.row}>
+            <Icon name="calendar" tint={color.action} />
+            <Text style={[ui.heading, ui.grow]}>{title}</Text>
+          </View>
           <Choice
-            label={t.subcategory}
+            label={t.category}
             options={[
-              [parent, t.general],
-              ...subcategories[parent as ExpenseCategory].map((k) => [k, t[k]] as const),
-            ]}
-            value={category}
+              ...expenseCategories,
+              ...keysFor(custom, "expense"),
+              "fees" as const,
+              "interest" as const,
+            ].map((k) => [k, t[k]])}
+            value={parent ?? category}
             select={choose}
           />
-        )}
-        <Line label={t.used} value={money(s.budgetSpent.get(category) ?? 0)} />
-        <Field
-          numeric={currency !== "IDR"}
-          formatIdr={currency === "IDR"}
-          label={t.limit + " · " + currency}
-          value={value}
-          set={setValue}
-        />
-        <Text style={ui.body}>
-          {t.minorHint} {t.limitHint}
-        </Text>
+          {parent && (
+            <Choice
+              label={t.subcategory}
+              options={[
+                [parent, t.general],
+                ...[
+                  ...(customKey(parent) ? [] : subcategories[parent as ExpenseCategory]),
+                  ...keysFor(custom, "expense", parent),
+                ].map((k) => [k, t[k]] as const),
+              ]}
+              value={category}
+              select={choose}
+            />
+          )}
+          <CustomCategory kind="expense" onSave={choose} />
+        </Card>
+        <Card>
+          <Line label={t.used} value={money(s.budgetSpent.get(category) ?? 0)} />
+          <Field
+            numeric={currency !== "IDR"}
+            formatIdr={currency === "IDR"}
+            label={t.limit + " · " + currency}
+            value={value}
+            set={setValue}
+          />
+          <Text style={ui.body}>
+            {currency === "USD" ? t.minorHint + " " : ""}
+            {t.limitHint}
+          </Text>
+        </Card>
         {error}
         {!!value && (
           <Action
@@ -575,8 +819,13 @@ function Budgets(props: Props) {
         )}
       </Sheet>
     );
+  const total = monthlyBudget(limits, s.budgetSpent);
+  const period = calendar ? activityMonth(props.totals.activity, month, currency) : null;
+  const current = selected.startsWith(month) ? selected : month + "-01";
+  const rows = period?.days.get(current) ?? [];
   return (
-    <Sheet title={t.budget}>
+    <Sheet inline full title={t.budget}>
+      <SectionTabs labels={[t.budgetTab, t.calendar]} second={calendar} select={setCalendar} />
       <View style={ui.row}>
         <Button accessibilityLabel={t.previousMonth} onPress={() => jump(-1)}>
           <Icon name="back" />
@@ -586,42 +835,113 @@ function Budgets(props: Props) {
           <Icon name="next" />
         </Button>
       </View>
-      {limits.map(({ category, limit }) => {
-        const key = budgetCategories.find((k) => k === category);
-        const used = s.budgetSpent.get(category) ?? 0;
-        const left = s.remainingBudget.get(category)!;
-        const pct = limit ? Math.round((used / limit) * 100) : 0;
-        return (
-          <View key={category} style={local.box}>
-            <Line
-              label={key ? t[key] : category}
-              hint={money(used) + " / " + money(limit)}
-              value={pct + "%"}
-              warn={left < 0}
-              onPress={() => show({ wallet: "budget", currency, month, id: category })}
-            />
-            <View style={local.track}>
-              <View
-                style={{
-                  height: 7,
-                  width: (Math.max(0, Math.min(100, pct)) + "%") as `${number}%`,
-                  backgroundColor: left < 0 ? color.negative : color.positive,
-                }}
-              />
-            </View>
-            <Text style={[ui.body, left < 0 && styles.warn]}>
-              {t.left} {money(left)}
+      {period ? (
+        <>
+          <Calendar
+            month={month}
+            end={period.end}
+            marksFor={(date) => (period.days.get(date) ?? []).map((row) => sign(row.event))}
+            selected={current}
+            select={select}
+          />
+          {rows.length ? (
+            rows.map((row) => <ActivityRow key={row.id} row={row} />)
+          ) : (
+            <Text style={ui.body}>{t.noDay}</Text>
+          )}
+          <JumatSettings totals={props.totals} setError={setAlertFailed} />
+          {alertFailed && (
+            <Text accessibilityRole="alert" style={ui.body}>
+              {t.routineError}
             </Text>
-          </View>
-        );
-      })}
-      {!limits.length && <Text style={ui.body}>{t.noneYet}</Text>}
-      <Action primary title={t.budgetNew} run={() => show({ wallet: "budget", currency, month })} />
-      <Text style={ui.body}>{t.limitHint}</Text>
+          )}
+        </>
+      ) : (
+        <>
+          {total && (
+            <View style={local.accountHero}>
+              <Text style={[ui.label, styles.light]}>
+                {total.used > total.limit ? t.overBudget : t.budgetLeft}
+              </Text>
+              <Text style={[ui.title, styles.light]}>
+                {money(Math.abs(total.limit - total.used))}
+              </Text>
+              <Text style={[ui.label, styles.light]}>
+                {t.used} · {money(total.used)} / {money(total.limit)}
+              </Text>
+            </View>
+          )}
+          {limits.map(({ category, limit }) => {
+            const key = customKey(category)
+              ? category
+              : budgetCategories.find((k) => k === category);
+            const used = s.budgetSpent.get(category) ?? 0;
+            const left = s.remainingBudget.get(category)!;
+            const pct = limit ? Math.round((used / limit) * 100) : 0;
+            return (
+              <View key={category} style={local.box}>
+                <Line
+                  icon={
+                    customKey(category)
+                      ? custom?.[category]?.icon
+                      : expenseCategories.find((k) => k === category)
+                  }
+                  label={key ? t[key] : category}
+                  hint={money(used) + " / " + money(limit)}
+                  value={pct + "%"}
+                  warn={left < 0}
+                  onPress={() => show({ wallet: "budget", currency, month, id: category })}
+                />
+                <View
+                  style={local.track}
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel={key ? t[key] : category}
+                  accessibilityValue={{ text: pct + "%" }}
+                >
+                  <View
+                    style={{
+                      height: 7,
+                      width: (Math.max(0, Math.min(100, pct)) + "%") as `${number}%`,
+                      backgroundColor:
+                        left < 0 ? color.negative : pct >= 80 ? color.caramel : color.positive,
+                    }}
+                  />
+                </View>
+                <Text style={[ui.body, left < 0 && styles.warn]}>
+                  {left < 0 ? t.overBudget : pct >= 80 ? t.nearLimit + " · " + t.left : t.left}{" "}
+                  {money(Math.abs(left))}
+                </Text>
+              </View>
+            );
+          })}
+          {!limits.length && <Text style={ui.body}>{t.noneYet}</Text>}
+          <Action
+            primary
+            title={t.budgetNew}
+            run={() => show({ wallet: "budget", currency, month })}
+          />
+          <Text style={ui.body}>{t.limitHint}</Text>
+        </>
+      )}
     </Sheet>
   );
 }
 const local = StyleSheet.create({
-  box: { backgroundColor: color.paper, borderRadius: 16, padding: 12, gap: 6 },
+  editor: { gap: space.md },
+  note: { ...ui.body, fontSize: 13 },
+  success: { ...ui.label, color: color.positive },
+  accountHero: {
+    backgroundColor: color.coffee,
+    borderRadius: radius.card,
+    padding: space.lg,
+    gap: space.sm,
+  },
+  box: {
+    backgroundColor: color.paper,
+    borderRadius: radius.card,
+    padding: space.page,
+    gap: space.sm,
+  },
   track: { height: 7, borderRadius: 4, backgroundColor: color.sand, overflow: "hidden" },
 });

@@ -10,6 +10,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,6 +41,7 @@ export function Sheet({
   const { t, show, reducedMotion } = useDemo();
   const insets = useSafeAreaInsets();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const offset = useRef(0);
   const restored = useRef<string | null>(null);
   // Keep profile capture settings live and avoid recreating a fading Android
   // dialog on every portfolio detail/form change.
@@ -59,6 +61,24 @@ export function Sheet({
     });
     return () => state.remove();
   }, [show]);
+
+  function revealInput() {
+    const input = TextInput.State.currentlyFocusedInput();
+    const view = scroll.current;
+    if (!view || !input || !Keyboard.isVisible()) return;
+    view.measureInWindow((_, top, _width, height) => {
+      input.measureInWindow((_x, y, _w, h) => {
+        if (view !== scroll.current || input !== TextInput.State.currentlyFocusedInput()) return;
+        const bottom = Math.min(top + height, Keyboard.metrics()?.screenY ?? Infinity);
+        const delta = y < top ? y - top - space.sm : Math.max(0, y + h + space.md - bottom);
+        if (delta) view.scrollTo({ y: Math.max(0, offset.current + delta), animated: false });
+      });
+    });
+  }
+  useEffect(() => {
+    const listener = Keyboard.addListener("keyboardDidShow", revealInput);
+    return () => listener.remove();
+  }, []);
 
   function close() {
     show(null);
@@ -111,21 +131,16 @@ export function Sheet({
                 }
               : undefined
           }
-          onScroll={
-            scrollMemory
-              ? ({ nativeEvent }) => {
-                  if (restored.current === scrollMemory.key)
-                    scrollMemory.offsets.current.set(scrollMemory.key, nativeEvent.contentOffset.y);
-                }
-              : undefined
-          }
+          onScroll={({ nativeEvent }) => {
+            offset.current = nativeEvent.contentOffset.y;
+            if (scrollMemory && restored.current === scrollMemory.key)
+              scrollMemory.offsets.current.set(scrollMemory.key, offset.current);
+          }}
+          scrollEventThrottle={16}
+          onFocus={revealInput}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          onLayout={() => {
-            // Let Android keep the focused input visible in full inline forms.
-            if (inActivity && full) return;
-            if (Keyboard.isVisible()) scroll.current?.scrollToEnd({ animated: false });
-          }}
+          onLayout={revealInput}
           contentContainerStyle={styles.body}
           style={styles.scroll}
         >
@@ -169,7 +184,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.sheet,
     borderTopRightRadius: radius.sheet,
     paddingTop: 10,
-    backgroundColor: color.ivory,
+    backgroundColor: color.canvas,
   },
   handle: {
     width: 42,

@@ -36,7 +36,7 @@ Lampiran tersimpan ikut dalam cadangan terenkripsi. Batas isi cadangan sebelum e
 ## Phase 15 · Struk dan pintasan Android
 
 - Pemindai memerlukan sesi terbuka dan perlindungan screenshot. Aktivitas kamera privat memakai FLAG_SECURE. CameraX mengirim frame memori ke model OCR lokal. Galeri meminta satu URI lokal lewat ACTION_OPEN_DOCUMENT dan tidak menyimpan izin baca permanen. Noto tidak membuat salinan foto atau menyimpan teks OCR dalam jurnal. File yang dipilih tetap milik sumbernya.
-- Noto mengunci sesi sebelum beralih aktivitas. Hasil sementara hanya berisi kandidat untuk ditinjau setelah PIN. Hasil hanya dapat diambil sekali, kedaluwarsa setelah dua menit dan dibuang saat keluar atau berganti profil. Draf yang sedang ditinjau hilang saat aplikasi masuk latar belakang. Pemindaian tidak menambah lampiran otomatis.
+- Noto menyembunyikan tampilan saat beralih aktivitas. Hasil sementara hanya berisi kandidat yang bisa ditinjau saat sesi terbuka. Hasil hanya dapat diambil sekali, kedaluwarsa setelah dua menit dan dibuang saat keluar atau berganti profil. Draf yang sedang ditinjau hilang saat aplikasi masuk latar belakang. Pemindaian tidak menambah lampiran otomatis.
 - Widget tidak membaca penyimpanan. Intent eksplisit hanya mengirim aksi pengeluaran atau pemasukan. PendingIntent widget bersifat immutable. Keduanya mengunci sesi, mengabaikan detail tambahan dan hanya membuka Quick Add untuk profil aktif. API 33 ke atas juga menonaktifkan snapshot layar terbaru pada build debug. Uji lagi pada launcher dan perangkat fisik sebelum membuka akses non-demo.
 
 ## Harga online Phase 16.4
@@ -44,3 +44,19 @@ Lampiran tersimpan ikut dalam cadangan terenkripsi. Batas isi cadangan sebelum e
 Pilihan disimpan di SecureStore per profil perangkat, mati secara default dan tidak ikut dalam file backup. Setelah diaktifkan, penyedia Yahoo Finance dan Logam Mulia API dapat melihat alamat IP, waktu akses dan permintaan katalog tetap. Kode portofolio tidak dipakai untuk menyusun permintaan. Pencocokan produk terjadi di perangkat. Noto tidak mengirim jumlah saham, berat milik pengguna, saldo, PIN, nama sekuritas atau ID profil ke kedua penyedia.
 
 Penguncian dan penonaktifan menghentikan pengambilan harga. Observasi yang sudah dipakai tetap di jurnal beserta sumber dan waktu, termasuk di backup terenkripsi. Cache tidak disertakan. APK internal offline tetap memblokir izin internet.
+
+## 17.8 · Profil staging dengan Google
+
+Login Google bersifat opsional. Sinkronisasi dan cadangan otomatis memerlukan persetujuan terpisah. Jurnal yang disinkronkan, termasuk catatan transaksi, bisa dibaca backend. Cadangan serta lampiran cloud dienkripsi pada perangkat dengan kunci pemulihan terpisah. Server tetap melihat identitas pemilik, jenis, ukuran, waktu, sidik kunci dan sidik arsip. Simpan kunci pemulihan di luar perangkat. Menonaktifkan fitur dan keluar tidak menghapus data di server.
+
+Profil menyembunyikan akses Google dan cadangan saat izin screenshot aktif atau sedang berubah. Menutup cadangan diperlukan sebelum pengguna bisa mengubah izin. Pratinjau pemulihan lokal dan cloud berlaku dua menit. Penguncian mencabut akses ke pekerjaan sinkronisasi dan cadangan lama. Token akses sesi aktif dilepas dari memori aplikasi saat terkunci. SecureStore menyimpan pengenal akun, email, masa berlaku dan token penyegaran agar sesi bisa dilanjutkan setelah PIN.
+
+Bila logout gagal menyimpan perubahan, akses cloud dijeda dalam proses ini. Coba keluar lagi sebelum menutup aplikasi. Gangguan jaringan dapat menunda atau menggagalkan pencabutan di server. Batas pengujian dan daftar uji perangkat ada di [audit 17.8](../HANDOFF_17_8.md).
+
+## Kembali ke Noto dalam 15 menit
+
+Setelah membuat PIN atau berhasil memasukkan PIN untuk profil yang aktif, pengguna bisa kembali dari aplikasi lain tanpa mengetik ulang PIN selama kurang dari 15 menit. Kembali ke Noto tidak mengulang hitungan. Batas waktu diperiksa ketika kembali, sehingga aktivitas yang sedang berlangsung di layar tidak diputus pada menit ke-15.
+
+Saat aplikasi berada di latar belakang, tampilan disembunyikan, akses data dicabut, izin screenshot dimatikan dan pekerjaan cloud aktif dihentikan. Hanya penanda sesi sementara dalam memori untuk profil yang sama yang memungkinkan pembukaan kembali. Draf dan panel pribadi tidak dipertahankan. Kunci saldo, keluar, ganti profil atau Android menghentikan proses akan menghapus penanda ini. Pemulihan dan pembukaan kunci cadangan tetap perlu PIN tersendiri.
+
+Siapa pun yang memegang HP dalam keadaan terbuka selama jendela ini dapat kembali ke Noto. Pilih Kunci saldo sebelum meminjamkan HP.

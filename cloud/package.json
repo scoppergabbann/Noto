@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "bundle": "esbuild edge.mjs --bundle --format=esm --platform=neutral --outfile=supabase/functions/noto-api/index.ts"
+    "bundle": "esbuild edge.mjs --bundle --format=esm --platform=neutral --outfile=supabase/functions/noto-api/index.ts && npm run bundle:vault",
+    "bundle:vault": "esbuild vault-edge.mjs --bundle --format=esm --platform=neutral --outfile=supabase/functions/noto-vault/index.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.4",

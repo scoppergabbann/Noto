@@ -1,6 +1,10 @@
 import {
   accountTypes,
   budgetCategories,
+  customKey,
+  budgetParent,
+  validateCategories,
+  type CustomCategories,
   calendarDay,
   check,
   key,
@@ -11,7 +15,7 @@ import {
 import { summarize } from "./summary";
 
 export type Revision = { event: Entry; version: number; state: "posted" | "reversed"; at: string };
-export type SyncBook = Omit<Book, "events"> & { history: Revision[] };
+export type SyncBook = Omit<Book, "events"> & { history: Revision[]; custom?: CustomCategories };
 export type Packet = { device: string; base: number } & (
   | { action: "pull" }
   | { action: "push"; op: string; book: SyncBook }
@@ -65,7 +69,8 @@ const eventFields = (
   "rate demoAt fetchedAt provider"
 ).split(" ");
 export function validateSyncBook(book: SyncBook) {
-  shape(book, ["accounts", "budgets", "history"]);
+  shape(book, ["accounts", "budgets", "history", "custom"]);
+  if (book.custom !== undefined) validateCategories(book.custom);
   check(
     Array.isArray(book.accounts) &&
       book.accounts.length &&
@@ -96,7 +101,8 @@ export function validateSyncBook(book: SyncBook) {
     check(
       !budgets.has(id) &&
         currency(b.currency) &&
-        budgetCategories.some((c) => c === b.category) &&
+        (budgetCategories.some((c) => c === b.category) ||
+          (customKey(b.category) && book.custom?.[b.category] && budgetParent(b.category))) &&
         money(b.limit) >= 0,
       "Invalid budget",
     );
@@ -109,7 +115,21 @@ export function validateSyncBook(book: SyncBook) {
     shape(e, eventFields);
     for (const field of ["note", "merchant", "tags", "time"] as const)
       check(e[field] === undefined || typeof e[field] === "string", "Invalid metadata");
-    if ("splits" in e) for (const split of e.splits) shape(split, ["category", "amount"]);
+    const validateKey = (category: string | undefined) => {
+      if (category?.startsWith("cat:")) {
+        const prefix = e.kind === "income" ? "cat:income:" : "cat:expense:";
+        check(
+          category.startsWith(prefix) && customKey(category) && book.custom?.[category],
+          "Unknown category",
+        );
+      }
+    };
+    if ("category" in e) validateKey(e.category);
+    if ("splits" in e)
+      for (const split of e.splits) {
+        shape(split, ["category", "amount"]);
+        validateKey(split.category);
+      }
     if ("credit" in e && e.credit)
       shape(e.credit, ["manual", "type", "last4", "limit", "closing", "due"]);
     if ("plan" in e && e.plan) shape(e.plan, ["first", "count"]);

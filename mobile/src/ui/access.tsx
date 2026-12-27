@@ -7,6 +7,7 @@ export type Access = {
   profile: Profile;
   google?: ReturnType<LocalAccess["google"]>;
   sync?: ReturnType<LocalAccess["sync"]>;
+  archive?: ReturnType<LocalAccess["archive"]>;
   scan?: (source: "camera" | "gallery") => void;
   totals: ReturnType<LocalAccess["summary"]> | null;
   routine: LocalAccess["routine"];

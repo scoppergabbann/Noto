@@ -1,8 +1,9 @@
 import { Text, View, StyleSheet, useWindowDimensions } from "react-native";
 import type { Totals } from "./WalletParts";
 import { lot } from "../data/idx";
-import { color, font, ui } from "../ui/theme";
-import { IdxSkyline } from "../ui/IdxSkyline";
+import { color, font, ui, radius, shadow, space } from "../ui/theme";
+import { Button } from "../ui/components";
+import { IdxBars } from "../ui/IdxBars";
 
 export type Stocks = Totals["wallet"]["stocks"];
 export type Position = Stocks["positions"][number];
@@ -88,6 +89,45 @@ export function percent(profit: number, cost: number) {
         "%"
     : "—";
 }
+export function PortfolioTabs({
+  labels,
+  selected,
+  select,
+}: {
+  labels: string[];
+  selected: number;
+  select: (index: number) => void;
+}) {
+  const { width, fontScale } = useWindowDimensions();
+  const stack = width / fontScale < 300;
+  return (
+    <View style={[s.tabs, stack && { flexDirection: "column", alignItems: "stretch" }]}>
+      {labels.map((label, index) => (
+        <Button
+          key={label}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: selected === index }}
+          style={[!stack && ui.grow, selected === index && s.selected]}
+          onPress={() => select(index)}
+        >
+          <Text
+            style={[
+              ui.label,
+              {
+                textAlign: "center",
+                fontSize: 13,
+                color: selected === index ? color.ink : color.muted,
+              },
+            ]}
+          >
+            {label}
+          </Text>
+        </Button>
+      ))}
+    </View>
+  );
+}
+
 export function Brand({ ticker }: { ticker: string }) {
   return (
     <View style={[ui.row, ui.grow]}>
@@ -118,6 +158,7 @@ export function Hero({
 }) {
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 340;
+  const showArt = !compact && value.length * 16 * fontScale < (Math.min(width, 590) - 80) * 0.65;
   const ink = (n?: number) => ({
     color: n === undefined || !n ? color.cream : n < 0 ? "#FFC6B7" : "#B7EAC4",
   });
@@ -128,21 +169,21 @@ export function Hero({
           <Text style={[ui.label, ink()]}>{title}</Text>
           <Text
             adjustsFontSizeToFit
-            numberOfLines={1}
+            numberOfLines={compact ? undefined : 1}
             style={[ui.amount, ink(), { fontSize: 27, marginVertical: 5 }]}
           >
             {value}
           </Text>
           <Text style={[ui.label, ink(profit)]}>{subtitle}</Text>
         </View>
-        {!compact && (
+        {showArt && (
           <View
             pointerEvents="none"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             style={{ width: "34%", aspectRatio: 1.35 }}
           >
-            {art ?? <IdxSkyline />}
+            {art ?? <IdxBars />}
           </View>
         )}
       </View>
@@ -158,7 +199,14 @@ export function Hero({
   );
 }
 export const s = StyleSheet.create({
-  hero: { backgroundColor: "#4C3224", borderRadius: 20, padding: 16, gap: 14 },
+  tabs: { ...ui.row, gap: 2, padding: space.xs, backgroundColor: color.line, borderRadius: 18 },
+  selected: { backgroundColor: color.paper, ...shadow },
+  hero: {
+    backgroundColor: color.coffee,
+    borderRadius: radius.card,
+    padding: space.lg,
+    gap: space.page,
+  },
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -184,10 +232,10 @@ export const s = StyleSheet.create({
   tile: {
     alignItems: "stretch",
     backgroundColor: color.paper,
-    borderRadius: 18,
-    padding: 15,
-    gap: 13,
-    boxShadow: "0 2px 9px rgba(73,54,40,0.07)",
+    borderRadius: radius.card,
+    padding: space.page,
+    gap: space.md,
+    ...shadow,
   },
   action: {
     minHeight: 48,

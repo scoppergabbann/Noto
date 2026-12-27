@@ -11,21 +11,11 @@ const rows = [
   ["000", "0", "erase"],
 ];
 
-export const operators = ["÷", "×", "−", "+"] as const;
-export type Operator = (typeof operators)[number];
-export function Keypad({
-  value,
-  onChange,
-  onOperator,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  onOperator?: (op: Operator) => void;
-}) {
+export function Keypad({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const { t } = useDemo();
   return (
     <View style={styles.keys}>
-      {rows.map((row, i) => (
+      {rows.map((row) => (
         <View key={row[0]} style={ui.row}>
           {row.map((key) => {
             const erase = key === "erase";
@@ -42,15 +32,6 @@ export function Keypad({
               </Button>
             );
           })}
-          {onOperator && (
-            <Button
-              accessibilityLabel={operators[i]}
-              style={[styles.key, { backgroundColor: color.action }]}
-              onPress={() => onOperator(operators[i])}
-            >
-              <Text style={[styles.digit, { color: color.cream }]}>{operators[i]}</Text>
-            </Button>
-          )}
         </View>
       ))}
     </View>
@@ -59,6 +40,6 @@ export function Keypad({
 
 const styles = StyleSheet.create({
   keys: { gap: space.sm },
-  key: { flex: 1, backgroundColor: color.paper, paddingVertical: 6, ...shadow },
+  key: { flex: 1, backgroundColor: color.paper, paddingVertical: space.sm, ...shadow },
   digit: { fontFamily: font.number, fontSize: 21, color: color.ink },
 });

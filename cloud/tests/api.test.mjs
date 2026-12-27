@@ -70,3 +70,38 @@ test("server derives ownership only from verified Google identity, fails closed 
   assert.equal((await api(req(packet))).status, 200);
   assert.equal(calls, 1);
 });
+
+test("keeps legacy journals compatible and validates custom budgets and expense references", async () => {
+  const writes = [];
+  const api = handler({ url, anon: "public-test", service: "backend-only" }, async (endpoint, init) => {
+    if (endpoint.endsWith("/user"))
+      return Response.json({ id, email_confirmed_at: "test", app_metadata: { provider: "google" } });
+    writes.push(JSON.parse(init.body).packet.book);
+    return Response.json({ status: "ok", revision: writes.length });
+  });
+  const root = "cat:expense:" + "a".repeat(32);
+  const child = root + ":" + "b".repeat(32);
+  const item = { label: "Internet", icon: "home", color: "#247553", archived: false };
+  const current = structuredClone(packet);
+  current.book.custom = { [root]: item, [child]: { ...item, label: "Fiber" } };
+  current.book.budgets.push({ month: "2027-01", currency: "IDR", category: child, limit: 4000 });
+  current.book.history.push({
+    ...book.history[0],
+    event: { ...book.history[0].event, id: "purchase", kind: "expense", amount: 3000,
+      splits: [{ category: child, amount: 3000 }] },
+  });
+  assert.equal((await api(req(packet))).status, 200);
+  assert.equal((await api(req(current))).status, 200);
+  assert.deepEqual(writes[1], current.book);
+  for (const corrupt of [
+    b => delete b.custom[root],
+    b => b.custom[child].color = "invalid",
+    b => b.budgets[0].category = "cat:expense:" + "c".repeat(32),
+    b => b.history[1].event.splits[0].category = "cat:expense:" + "d".repeat(32),
+  ]) {
+    const bad = structuredClone(current);
+    corrupt(bad.book);
+    assert.equal((await api(req(bad))).status, 400);
+  }
+  assert.equal(writes.length, 2);
+});

@@ -102,6 +102,8 @@ export const migrations = [
         `CREATE TRIGGER IF NOT EXISTS sync_${table}_${action} AFTER ${action} ON ${table}
          BEGIN UPDATE sync_queue SET dirty=1 WHERE owner=${action==="DELETE"?"OLD":"NEW"}.owner; END;`
       )).join("\n"),
+  // Local UI only. Never queued for sync or included in portable archives.
+  `CREATE TABLE IF NOT EXISTS ui_resume(owner TEXT PRIMARY KEY, body TEXT NOT NULL);`,
 ] as const;
 
 export function migrate(db: Database) {

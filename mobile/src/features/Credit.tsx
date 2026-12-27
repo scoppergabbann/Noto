@@ -1,13 +1,14 @@
+import { useRestoredState } from "../ui/resume";
 import { useState } from "react";
 import { View, Text, StyleSheet, useWindowDimensions } from "react-native";
 import Svg, { Path, Defs, LinearGradient, Stop } from "react-native-svg";
 import { creditReport, type Currency } from "../../../shared/finance";
-import { Button, Card } from "../ui/components";
+import { StatusRow, Button, Card } from "../ui/components";
 import { type CreditPanel } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
 import { Icon } from "../ui/Art";
 import { displayDate, locale } from "../ui/copy";
-import { ui, color } from "../ui/theme";
+import { ui, color, radius, space, iconTone } from "../ui/theme";
 import { Action, Line, useWallet, type Totals } from "./WalletParts";
 import { CreditForm } from "./CreditForm";
 
@@ -98,17 +99,41 @@ function DebtLine({ d, ctx }: { d: Item; ctx: Context }) {
     : d.dueDate
       ? (d.overdue ? t.pastDue : t.due).replace("{date}", displayDate(d.dueDate, ctx.language))
       : t.unknownDue;
+  const percent =
+    d.source.amount > 0 ? Math.min(100, Math.floor((100 * d.paid) / d.source.amount)) : 0;
   return (
-    <Line
-      icon="payment"
-      label={debtTitle(d, t)}
-      value={money(d.remaining)}
-      warn={!!d.overdue}
-      hint={[d.card ? "•••• " + d.card.last4 : d.credit ? t[d.credit.type] : null, status]
-        .filter(Boolean)
-        .join(" · ")}
-      onPress={() => show({ credit: "detail", id: d.id, currency: summary.currency })}
-    />
+    <View style={s.installment}>
+      <Line
+        icon="payment"
+        label={debtTitle(d, t)}
+        value={money(d.remaining)}
+        warn={!!d.overdue}
+        hint={[d.card ? "•••• " + d.card.last4 : d.credit ? t[d.credit.type] : null, status]
+          .filter(Boolean)
+          .join(" · ")}
+        onPress={() => show({ credit: "detail", id: d.id, currency: summary.currency })}
+      />
+      {d.rows.length > 1 && d.remaining > 0 && (
+        <>
+          <View style={[ui.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+            <Text style={ui.body}>
+              {t.paidPrincipal} · {money(d.paid)}
+            </Text>
+            <Text style={[ui.label, { color: color.positive }]}>{percent}%</Text>
+          </View>
+          <View
+            style={s.lightTrack}
+            accessibilityRole="progressbar"
+            accessibilityLabel={debtTitle(d, t)}
+            accessibilityValue={{ min: 0, max: 100, now: percent }}
+          >
+            <View
+              style={{ height: "100%", backgroundColor: color.positive, width: `${percent}%` }}
+            />
+          </View>
+        </>
+      )}
+    </View>
   );
 }
 
@@ -138,7 +163,24 @@ export function CreditList({ totals, currency }: Props) {
   const showOpening = active && !!opening;
   return (
     <>
-      <Card compact>
+      {active && !!due.length && (
+        <View style={s.upcoming}>
+          <Line
+            label={t.upcomingPayments}
+            hint={(due[0].date < day ? t.pastDue : t.due).replace(
+              "{date}",
+              displayDate(due[0].date, ctx.language),
+            )}
+            value={ctx.money(
+              due.filter((d) => d.date === due[0].date).reduce((n, d) => n + d.amount, 0),
+            )}
+            warn={due[0].date < day}
+            icon="calendar"
+            onPress={() => show({ credit: "forecast", currency })}
+          />
+        </View>
+      )}
+      <Card>
         <View style={s.filters} accessibilityRole="radiogroup">
           {(["running", "done"] as const).map((k) => (
             <Button
@@ -183,11 +225,11 @@ export function CreditList({ totals, currency }: Props) {
           <Text style={[ui.link, { flexShrink: 1 }]}>{t.recordCredit}</Text>
         </Button>
       </Card>
-      <Card compact>
+      <Card>
         {active && (
           <>
-            <Text style={ui.heading}>{t.upcomingPayments}</Text>
-            {!due.length && <Text style={ui.body}>{t.noBills}</Text>}
+            {!due.length && <Text style={ui.heading}>{t.upcomingPayments}</Text>}
+            {!due.length && <StatusRow icon="calendar" text={t.noBills} />}
             {due.map(({ item, date, amount }) => (
               <Line
                 key={item.id}
@@ -220,13 +262,11 @@ function Forecast({ report, ctx }: { report: Report; ctx: Context }) {
   const { t, money, language } = ctx;
   const { months, items } = report;
   const { width, fontScale } = useWindowDimensions();
-  const cols = width / fontScale >= 345 ? 6 : width / fontScale >= 245 ? 4 : 3;
-  const [selected, select] = useState(
-    Math.max(
-      0,
-      months.findIndex((x) => x.amount > 0),
-    ),
-  );
+  const slotWidth = Math.max(48, 38 * fontScale);
+  const cols = [6, 4, 3, 2, 1].find((n) => n * slotWidth <= width - 80) ?? 1;
+  const [monthKey, select] = useRestoredState("Forecast.month", "");
+  const selected = months.findIndex((m) => m.month === monthKey);
+  const current = months[selected] ?? months.find((m) => m.amount > 0) ?? months[0];
   const peak = Math.max(1, ...months.map((m) => m.amount));
   const overdue = items.reduce((n, d) => n + d.overdue, 0);
   const format = (month: string, long = false) =>
@@ -235,59 +275,71 @@ function Forecast({ report, ctx }: { report: Report; ctx: Context }) {
       year: long ? "numeric" : undefined,
       timeZone: "UTC",
     }).format(new Date(month + "-01"));
-  const current = months[selected];
+
   return (
-    <Sheet title={t.projection}>
+    <Sheet inline full title={t.projection}>
       <View style={s.hero}>
         <Text style={[ui.label, s.white]}>{format(current.month, true)}</Text>
         <Text style={[ui.title, s.white]}>{money(current.amount)}</Text>
       </View>
-      <Text style={ui.body}>{t.monthlyLabel}</Text>
-      <View style={s.chart}>
-        {months.map(({ month, amount }, index) => (
-          <Button
-            key={month}
-            style={[
-              s.barSlot,
-              { width: (100 / cols - 0.1 + "%") as `${number}%` },
-              selected === index && s.mark,
-            ]}
-            accessibilityLabel={format(month, true) + " " + money(amount)}
-            accessibilityState={{ selected: index === selected }}
-            onPress={() => select(index)}
-          >
-            <View style={s.barTrack}>
-              <View
-                style={[
-                  s.bar,
-                  {
-                    height: amount ? Math.max(3, (66 * amount) / peak) : 0,
-                    backgroundColor: selected === index ? color.action : "#C68A59",
-                  },
-                ]}
-              />
-            </View>
-            <Text style={ui.label}>{format(month)}</Text>
-          </Button>
-        ))}
-      </View>
-      {!current.amount && <Text style={ui.body}>{t.noDues}</Text>}
-      {items.map((d) => {
-        const amount = d.rows.reduce(
-          (sum, r) =>
-            sum + (r.due && r.due >= ctx.day && r.due.startsWith(current.month) ? r.left : 0),
-          0,
-        );
-        return amount ? (
-          <Line
-            key={d.id}
-            label={debtTitle(d, t)}
-            value={money(amount)}
-            onPress={() => ctx.show({ credit: "detail", id: d.id, currency: ctx.summary.currency })}
-          />
-        ) : null;
-      })}
-      <Line label={t.overdueAmount} value={money(overdue)} warn={!!overdue} />
+      {!!overdue && (
+        <View style={s.upcoming}>
+          <Line label={t.overdueAmount} value={money(overdue)} warn />
+        </View>
+      )}
+      <Card compact>
+        <Text style={ui.label}>{t.monthlyLabel}</Text>
+        <View style={s.chart}>
+          {months.map(({ month, amount }) => (
+            <Button
+              key={month}
+              style={[
+                s.barSlot,
+                { width: (100 / cols - 0.1 + "%") as `${number}%` },
+                current.month === month && s.mark,
+              ]}
+              accessibilityLabel={format(month, true) + " " + money(amount)}
+              accessibilityState={{ selected: current.month === month }}
+              onPress={() => select(month)}
+            >
+              <View style={s.barTrack}>
+                <View
+                  style={[
+                    s.bar,
+                    {
+                      height: amount ? Math.max(3, (66 * amount) / peak) : 0,
+                      backgroundColor: current.month === month ? color.action : "#C68A59",
+                    },
+                  ]}
+                />
+              </View>
+              <Text style={ui.label}>{format(month)}</Text>
+            </Button>
+          ))}
+        </View>
+      </Card>
+      <Card compact>
+        <Text style={ui.heading}>{format(current.month, true)}</Text>
+        {!current.amount && <StatusRow icon="wallet" text={t.noDues} />}
+        {items.map((d) => {
+          const amount = d.rows.reduce(
+            (sum, r) =>
+              sum + (r.due && r.due >= ctx.day && r.due.startsWith(current.month) ? r.left : 0),
+            0,
+          );
+          return amount ? (
+            <Line
+              key={d.id}
+              icon="payment"
+              label={debtTitle(d, t)}
+              value={money(amount)}
+              onPress={() =>
+                ctx.show({ credit: "detail", id: d.id, currency: ctx.summary.currency })
+              }
+            />
+          ) : null;
+        })}
+      </Card>
       <Text style={ui.body}>{t.forecastHint}</Text>
     </Sheet>
   );
@@ -299,22 +351,25 @@ export function CreditSheet({ totals, panel }: { totals: Totals; panel: CreditPa
   const { book, day, t, show, summary, money, name } = ctx;
   const dateText = (d: string) => displayDate(d, ctx.language);
   const report = creditReport(book, day, currency, summary);
-  const [count, setCount] = useState(12);
+  const [count, setCount] = useRestoredState("Credit.scheduleRows", 6);
+  const [payments, setPayments] = useRestoredState("Credit.historyRows", 3);
   if (credit === "forecast") return <Forecast report={report} ctx={ctx} />;
   if (credit === "pay" || credit === "purchase")
     return <CreditForm ctx={ctx} report={report} panel={panel} />;
   const info = report.cards.get(id!);
   if (credit === "card" && info)
     return (
-      <Sheet title={t.card}>
+      <Sheet inline full title={t.card}>
         <Plastic info={info} index={0} ctx={ctx} />
-        <Line
-          label={t.cardLimit}
-          value={money(info.settings.limit)}
-          hint={cycle(info.settings, t)}
-        />
-        <Line label={t.printed} value={money(info.statement)} />
-        <Line label={t.unbilled} value={money(info.unbilled)} />
+        <Card compact>
+          <Line
+            label={t.cardLimit}
+            value={money(info.settings.limit)}
+            hint={cycle(info.settings, t)}
+          />
+          <Line label={t.printed} value={money(info.statement)} />
+          <Line label={t.unbilled} value={money(info.unbilled)} />
+        </Card>
         <Action
           title={t.recordCredit}
           primary
@@ -330,7 +385,7 @@ export function CreditSheet({ totals, panel }: { totals: Totals; panel: CreditPa
   const d = report.items.find((x) => x.id === id);
   if (!d)
     return (
-      <Sheet title={t.myDebts}>
+      <Sheet inline full title={t.myDebts}>
         <Text style={ui.body}>{t.noneYet}</Text>
       </Sheet>
     );
@@ -340,7 +395,7 @@ export function CreditSheet({ totals, panel }: { totals: Totals; panel: CreditPa
     (p) => p.fund.bucket === "reserve" && p.fund.goal === d.id,
   );
   return (
-    <Sheet title={debtTitle(d, t)}>
+    <Sheet inline full title={debtTitle(d, t)}>
       <View style={s.hero}>
         <Text style={[ui.label, s.white]}>{t.debt}</Text>
         <Text style={[ui.title, s.white]}>{money(d.remaining)}</Text>
@@ -360,87 +415,107 @@ export function CreditSheet({ totals, panel }: { totals: Totals; panel: CreditPa
           run={() => show({ credit: "pay", id, currency })}
         />
       )}
-      {d.card && (
+      <Card compact>
+        {!!d.overdue && <Line label={t.overdueAmount} value={money(d.overdue)} warn />}
+        {next && (
+          <Line
+            icon="calendar"
+            label={t.firstPayment}
+            value={money(next.left)}
+            hint={next.due ? dateText(next.due) : t.unknownDue}
+          />
+        )}
+        {d.end && <Line label={t.finishDate} value={dateText(d.end)} />}
+        {d.card && (
+          <Line
+            icon="payment"
+            label={t.card + " •••• " + d.card.last4}
+            hint={cycle(d.card, t)}
+            onPress={() => show({ credit: "card", currency, id: d.card!.last4 })}
+          />
+        )}
         <Line
-          icon="payment"
-          label={t.card + " •••• " + d.card.last4}
-          hint={cycle(d.card, t)}
-          onPress={() => show({ credit: "card", currency, id: d.card!.last4 })}
+          label={d.credit ? t[d.credit.type] : t.oldDebt}
+          hint={dateText(d.source.date)}
+          value={money(d.source.amount)}
         />
-      )}
-      <Line
-        label={d.credit ? t[d.credit.type] : t.oldDebt}
-        hint={dateText(d.source.date)}
-        value={money(d.source.amount)}
-      />
-      {d.card && (
-        <>
-          <Line label={t.printed} value={money(d.statement)} />
-          <Line label={t.unbilled} value={money(d.unbilled)} />
-        </>
-      )}
-      {!!d.overdue && <Line label={t.overdueAmount} value={money(d.overdue)} warn />}
-      {next && (
+        {d.card && (
+          <>
+            <Line label={t.printed} value={money(d.statement)} />
+            <Line label={t.unbilled} value={money(d.unbilled)} />
+          </>
+        )}
+      </Card>
+      <Card compact>
         <Line
-          label={t.firstPayment}
-          value={money(next.left)}
-          hint={next.due ? dateText(next.due) : t.unknownDue}
+          label={t.reserveMode}
+          value={d.manual ? t.manualReserve : d.installment ? t.periodReserve : t.fullReserve}
         />
-      )}
-      {d.end && <Line label={t.finishDate} value={dateText(d.end)} />}
-      <View style={s.divider} />
-      <Line
-        label={t.reserveMode}
-        value={d.manual ? t.manualReserve : d.installment ? t.periodReserve : t.fullReserve}
-      />
-      <Line label={t.reserve} value={money(d.funded!)} />
-      {positions.map(({ fund, amount }, i) => (
-        <Line key={i} label={name(fund.account)} value={money(amount)} />
-      ))}
-      <Line label={t.gap} value={money(d.required! - d.funded!)} warn={d.required! > d.funded!} />
-      {d.manual && d.required! > d.funded! && (
-        <Action
-          title={t.addFund}
-          run={() => show({ wallet: "allocate", currency, reserveFor: id })}
-        />
-      )}
-      <Text style={ui.heading}>{t.payHistory}</Text>
-      {!d.history.length && <Text style={ui.body}>{t.noneYet}</Text>}
-      {d.history.map((p) => (
-        <Line
-          key={p.id}
-          label={dateText(p.date) + " · " + name(p.account)}
-          value={money(p.amount + (p.interest ?? 0) + (p.fee ?? 0))}
-          hint={[
-            t.principal + " " + money(p.amount),
-            t.interest + " " + money(p.interest ?? 0),
-            t.fees + " " + money(p.fee ?? 0),
-          ].join(" · ")}
-        />
-      ))}
-      <Text style={ui.heading}>{t.scheduled}</Text>
-      {d.rows.slice(0, count).map((r, i) => (
-        <Line
-          key={i}
-          label={r.due ? t.due.replace("{date}", dateText(r.due)) : t.unknownDue}
-          hint={[
-            t.principal + " " + money(r.amount),
-            d.credit ? t.expenseOn + " " + dateText(r.date) : null,
-            d.card && r.printed ? t.printedOn + " " + dateText(r.printed) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          warn={!!r.left && !!r.due && r.due < day}
-          value={r.left ? money(r.left) : t.settled}
-        />
-      ))}
-      {count < d.rows.length && <Action title={t.moreRows} run={() => setCount(count + 12)} />}
+        <Line label={t.reserve} value={money(d.funded!)} />
+        {positions.map(({ fund, amount }, i) => (
+          <Line key={i} label={name(fund.account)} value={money(amount)} />
+        ))}
+        <Line label={t.gap} value={money(d.required! - d.funded!)} warn={d.required! > d.funded!} />
+        {d.manual && d.required! > d.funded! && (
+          <Action
+            title={t.addFund}
+            run={() => show({ wallet: "allocate", currency, reserveFor: id })}
+          />
+        )}
+      </Card>
+      <Card>
+        <Text style={ui.heading}>{t.payHistory}</Text>
+        {!d.history.length && <Text style={ui.body}>{t.noneYet}</Text>}
+        {d.history.slice(0, payments).map((p) => (
+          <Line
+            key={p.id}
+            label={dateText(p.date) + " · " + name(p.account)}
+            value={money(p.amount + (p.interest ?? 0) + (p.fee ?? 0))}
+            hint={[
+              t.principal + " " + money(p.amount),
+              p.interest ? t.interest + " " + money(p.interest) : null,
+              p.fee ? t.fees + " " + money(p.fee) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          />
+        ))}
+        {payments < d.history.length && (
+          <Action title={t.moreRows + " · " + t.payHistory} run={() => setPayments(payments + 6)} />
+        )}
+      </Card>
+      <Card>
+        <Text style={ui.heading}>{t.scheduled}</Text>
+        {d.rows.slice(0, count).map((r, i) => (
+          <Line
+            key={i}
+            label={r.due ? t.due.replace("{date}", dateText(r.due)) : t.unknownDue}
+            hint={[
+              t.principal + " " + money(r.amount),
+              d.credit ? t.expenseOn + " " + dateText(r.date) : null,
+              d.card && r.printed ? t.printedOn + " " + dateText(r.printed) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            warn={!!r.left && !!r.due && r.due < day}
+            value={r.left ? money(r.left) : t.settled}
+          />
+        ))}
+        {count < d.rows.length && <Action title={t.moreRows} run={() => setCount(count + 6)} />}
+      </Card>
     </Sheet>
   );
 }
 
 const s = StyleSheet.create({
-  filters: { ...ui.row, gap: 4 },
+  upcoming: {
+    borderRadius: radius.card,
+    backgroundColor: iconTone.amber.surface,
+    padding: space.md,
+  },
+  installment: { gap: space.sm },
+  lightTrack: { height: 7, borderRadius: 4, overflow: "hidden", backgroundColor: color.line },
+  filters: { ...ui.row, gap: space.sm },
   filter: {
     width: "100%",
     ...ui.center,
@@ -477,7 +552,12 @@ const s = StyleSheet.create({
     ...ui.center,
   },
   chipCenter: { width: 17, height: 16, borderWidth: 1, borderRadius: 4, borderColor: "#9E753C" },
-  hero: { backgroundColor: color.coffee, padding: 18, borderRadius: 18, gap: 9 },
+  hero: {
+    backgroundColor: color.coffee,
+    padding: space.lg,
+    borderRadius: radius.card,
+    gap: space.md,
+  },
   track: { height: 6, backgroundColor: "#715F54", borderRadius: 4, overflow: "hidden" },
   fill: { height: 6, backgroundColor: color.progress },
   divider: { height: 1, backgroundColor: color.line },

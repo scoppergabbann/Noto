@@ -1,14 +1,14 @@
+import { customKey, budgetCategories } from "../../../shared/finance";
 import { useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { useAccess } from "../ui/access";
 import { useDemo, type TransactionPanel } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
-import { Button } from "../ui/components";
+import { StatusRow, Button, Card } from "../ui/components";
 import { Icon } from "../ui/Art";
-import { color, ui, font, space } from "../ui/theme";
-import { locale, formatMoney } from "../ui/copy";
+import { color, ui, font, space, iconTone, radius, shadow } from "../ui/theme";
+import { displayDate, locale, formatMoney } from "../ui/copy";
 import { categoryOf, sign, symbol } from "./Activity";
-import { budgetCategories } from "../../../shared/finance";
 import { goalName } from "./WalletParts";
 import { QuickAdd } from "./QuickAdd";
 
@@ -48,7 +48,7 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
   );
   if (action === "deleted")
     return (
-      <Sheet title={t.removed}>
+      <Sheet inline title={t.removed}>
         {error}
         <Button style={styles.primary} onPress={() => attempt(() => access.undo({ id, version }))}>
           <Text style={styles.light}>{t.undo}</Text>
@@ -58,7 +58,7 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
   if (action === "template") {
     const source = data.templates.find((e) => e.id === id);
     return (
-      <Sheet title={t.templates}>
+      <Sheet inline title={t.templates}>
         {source && (
           <>
             <Button
@@ -78,9 +78,9 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
       </Sheet>
     );
   }
-  if (!row || row.version !== version)
+  if (!row || (row.version !== version && action !== "edit"))
     return (
-      <Sheet title={t.receipt}>
+      <Sheet inline full title={t.receipt}>
         <Text style={ui.body}>{t.conflict}</Text>
       </Sheet>
     );
@@ -94,11 +94,12 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
   const back = () => go("receipt");
   if (action === "confirm")
     return (
-      <Sheet title={t.deleteEntry} onBack={back}>
-        <Text style={ui.heading}>
-          {title} · {money(e.amount)}
-        </Text>
-        <Text style={ui.body}>{t.confirmDelete}</Text>
+      <Sheet inline title={t.deleteEntry} onBack={back}>
+        <Card compact>
+          <Text style={ui.heading}>{title}</Text>
+          <Text style={ui.amount}>{money(e.amount)}</Text>
+          <StatusRow warning text={t.confirmDelete} />
+        </Card>
         {error}
         <Button
           style={[styles.primary, { backgroundColor: color.negative }]}
@@ -113,9 +114,9 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
     );
   if (action === "audit")
     return (
-      <Sheet title={t.audit} onBack={back}>
+      <Sheet inline full title={t.audit} onBack={back}>
         {data.history.get(id)?.map((rev, index, all) => (
-          <View key={rev.version}>
+          <Card compact key={rev.version}>
             <Line
               label={
                 t.revision +
@@ -133,39 +134,52 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
               text={formatMoney(rev.amount, rev.currency, language)}
             />
             <Text style={ui.body}>
-              {rev.day} ·{" "}
+              {displayDate(rev.day, language)} ·{" "}
               {new Intl.DateTimeFormat(locale[language], {
                 dateStyle: "medium",
                 timeStyle: "short",
                 timeZone: "Asia/Jakarta",
               }).format(new Date(rev.recordedAt))}
             </Text>
-          </View>
+          </Card>
         ))}
       </Sheet>
     );
   if (action === "refund" || action === "reimbursement")
     return (
-      <Sheet title={action === "refund" ? t.refundAction : t.repay} onBack={back}>
+      <Sheet inline full title={action === "refund" ? t.refundAction : t.repay} onBack={back}>
         <QuickAdd kind={action} parent={e} />
       </Sheet>
     );
   if (action === "duplicate" || action === "edit")
     return (
-      <Sheet title={action === "edit" ? t.edit : t.duplicate} onBack={back}>
+      <Sheet inline full title={action === "edit" ? t.edit : t.duplicate} onBack={back}>
         <QuickAdd
           kind={e.kind}
           source={e}
           parent={original?.event.kind === "expense" ? original.event : undefined}
+          changed={action === "edit" && row.version !== version}
           edit={action === "edit" ? { id, version } : undefined}
         />
       </Sheet>
     );
   const saved = data.templates.some((entry) => entry.id === id);
   return (
-    <Sheet title={t.receipt}>
+    <Sheet inline full title={t.receipt}>
       <View style={styles.header}>
-        <View style={styles.icon}>
+        <View
+          style={[
+            styles.icon,
+            {
+              backgroundColor:
+                e.kind === "expense"
+                  ? iconTone.peach.surface
+                  : e.kind === "transfer"
+                    ? iconTone.blue.surface
+                    : iconTone.mint.surface,
+            },
+          ]}
+        >
           <Icon name={symbol(e)} tint={color.coffee} size={30} />
         </View>
         <Text style={ui.heading}>{title}</Text>
@@ -186,39 +200,48 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
           {money(e.amount)}
         </Text>
       </View>
-      <View style={styles.dash} />
-      <Line
-        label={t.date}
-        text={[
-          new Intl.DateTimeFormat(locale[language], {
-            dateStyle: "medium",
-            timeZone: "UTC",
-          }).format(new Date(e.date)),
-          e.time,
-        ]
-          .filter(Boolean)
-          .join(", ")}
-      />
-      <Line label={t.category} text={t[categoryOf(e) ?? e.kind]} />
-      <Line label={row.destination ? t.source : t.account} text={row.account} />
-      <Line label={t.destination} text={row.destination} />
-      {"fromFund" in e && e.fromFund && <Line label={t.goal} text={goalName(e.fromFund.goal, t)} />}
-      {e.kind === "transfer" && !!e.fee && <Line label={t.fee} text={money(e.fee)} />}
-      {e.kind === "expense" && (
-        <>
-          {(e.splits.length > 1 || !!e.advance) &&
-            e.splits.map((s, i) => (
-              <Line
-                key={i}
-                label={t[budgetCategories.find((c) => c === s.category) ?? "other"]}
-                text={money(s.amount)}
-              />
-            ))}
-          {!!e.advance && <Line label={t.advance} text={money(e.advance)} />}
-        </>
-      )}
-      <Line label={t.note} text={e.note} />
-      <Line label={t.tags} text={e.tags} />
+      <Card compact>
+        <Line
+          label={t.date}
+          text={[
+            new Intl.DateTimeFormat(locale[language], {
+              dateStyle: "medium",
+              timeZone: "UTC",
+            }).format(new Date(e.date)),
+            e.time,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        />
+        <Line label={t.category} text={t[categoryOf(e) ?? e.kind]} />
+        <Line label={row.destination ? t.source : t.account} text={row.account} />
+        <Line label={t.destination} text={row.destination} />
+        {"fromFund" in e && e.fromFund && (
+          <Line label={t.goal} text={goalName(e.fromFund.goal, t)} />
+        )}
+        {e.kind === "transfer" && !!e.fee && <Line label={t.fee} text={money(e.fee)} />}
+        {e.kind === "expense" && (
+          <>
+            {(e.splits.length > 1 || !!e.advance) &&
+              e.splits.map((s, i) => (
+                <Line
+                  key={i}
+                  label={
+                    t[
+                      customKey(s.category)
+                        ? s.category
+                        : (budgetCategories.find((c) => c === s.category) ?? "other")
+                    ]
+                  }
+                  text={money(s.amount)}
+                />
+              ))}
+            {!!e.advance && <Line label={t.advance} text={money(e.advance)} />}
+          </>
+        )}
+        <Line label={t.note} text={e.note} />
+        <Line label={t.tags} text={e.tags} />
+      </Card>
       {original && (
         <Button
           onPress={() => show({ action: "receipt", id: original.id, version: original.version })}
@@ -256,7 +279,7 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
         </Button>
       </View>
       {more && (
-        <>
+        <Card compact>
           {!linked && (
             <>
               <Button onPress={() => go("duplicate")}>
@@ -283,17 +306,23 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
           <Button onPress={() => go("confirm")}>
             <Text style={styles.error}>{t.deleteEntry}</Text>
           </Button>
-        </>
+        </Card>
       )}
     </Sheet>
   );
 }
 const styles = StyleSheet.create({
-  header: { ...ui.center, gap: 8 },
-  icon: { ...ui.center, width: 58, height: 58, borderRadius: 29, backgroundColor: color.sand },
+  header: {
+    ...ui.center,
+    ...shadow,
+    gap: space.sm,
+    backgroundColor: color.paper,
+    padding: space.page,
+    borderRadius: radius.card,
+  },
+  icon: { ...ui.center, width: 58, height: 58, borderRadius: 20 },
   amount: { ...ui.amount, fontSize: 26, textAlign: "center" },
-  dash: { borderTopWidth: 1, borderColor: color.muted, borderStyle: "dashed", marginVertical: 6 },
-  line: { ...ui.row, justifyContent: "space-between", flexWrap: "wrap", paddingVertical: 4 },
+  line: { ...ui.row, justifyContent: "space-between", flexWrap: "wrap", paddingVertical: space.xs },
   value: { flexShrink: 1, fontFamily: font.bold },
   primary: { ...ui.row, backgroundColor: color.coffee, padding: space.md },
   more: { backgroundColor: color.sand },

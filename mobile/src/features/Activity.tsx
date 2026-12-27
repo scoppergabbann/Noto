@@ -1,16 +1,16 @@
+import { useRestoredState } from "../ui/resume";
 import { portfolioEnabled } from "../data/portfolio";
-import { useState } from "react";
-import { View, Text, TextInput, StyleSheet, useWindowDimensions, ScrollView } from "react-native";
-import { Button, Card, Page } from "../ui/components";
-import { Icon, Sunrise } from "../ui/Art";
+import { View, Text, TextInput, StyleSheet, useWindowDimensions } from "react-native";
+import { StatusRow, Button, Card, Page } from "../ui/components";
+import { Icon } from "../ui/Art";
 import { useDemo, type Panel } from "../ui/session";
 import { useAccess } from "../ui/access";
 import { formatMoney, locale, type Currency } from "../ui/copy";
 import { activityMonth, categories, type Row } from "../data/activity";
 import { getCalendarDayKind, getIndonesianHoliday, getMonthHolidays } from "../data/holidays";
-import { color, ui, space, radius } from "../ui/theme";
+import { color, iconTone, ui, space, radius, shadow } from "../ui/theme";
 
-import { budgetCategories, parentCategory } from "../../../shared/finance";
+import { customKey, budgetCategories, parentCategory } from "../../../shared/finance";
 type Transaction = Row["event"];
 const kinds = [
   "income",
@@ -33,7 +33,7 @@ export function categoryOf(e: Transaction) {
       : "category" in e
         ? e.category
         : undefined;
-  return labels.find((c) => c === category);
+  return category && customKey(category) ? category : labels.find((c) => c === category);
 }
 export function symbol(e: Transaction) {
   if (e.kind === "stock" || e.kind === "gold") return "investment";
@@ -69,8 +69,10 @@ export function activityTarget(row: Row): Panel | null {
 export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolean }) {
   const { t, show, language } = useDemo();
   const { event: e, account, destination } = row;
-  const labels = useAccess().totals?.settings.labels;
+  const settings = useAccess().totals?.settings;
+  const labels = settings?.labels;
   const category = categoryOf(e);
+  const custom = category && customKey(category) ? settings?.custom?.[category] : undefined;
   const { width, fontScale } = useWindowDimensions();
   const subtitle = [
     recent
@@ -81,11 +83,23 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
         }).format(new Date(e.date))
       : e.time,
     e.kind === "purchase" ? t.purchase : e.merchant ? t[categoryOf(e) ?? e.kind] : null,
-    account,
-    destination,
+    recent ? account : null,
+    recent ? destination : null,
   ]
     .filter(Boolean)
     .join(" · ");
+  const tone =
+    e.kind === "transfer"
+      ? iconTone.blue
+      : category === "coffee"
+        ? iconTone.amber
+        : e.kind === "stock"
+          ? iconTone.teal
+          : e.kind === "gold" || e.kind === "payment"
+            ? iconTone.amber
+            : sign(e) === "+"
+              ? iconTone.mint
+              : iconTone.peach;
   const amount =
     sign(e) +
     formatMoney(
@@ -97,15 +111,19 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
   return (
     <Button
       testID={recent ? "recent-row" : "activity-row"}
-      style={styles.entry}
+      style={[styles.entry, !recent && { paddingVertical: 14 }]}
       accessibilityRole={activityTarget(row) ? "button" : "text"}
       onPress={activityTarget(row) ? () => show(activityTarget(row)) : undefined}
     >
-      <View style={[styles.icon, recent && styles.smallIcon]}>
+      <View style={[styles.icon, { backgroundColor: tone.surface }]}>
         <Icon
-          name={(category && labels?.[category as keyof typeof labels]?.icon) || symbol(e)}
+          name={
+            custom?.icon ||
+            (category && labels?.[category as keyof typeof labels]?.icon) ||
+            symbol(e)
+          }
           size={20}
-          tint={color.coffee}
+          tint={custom?.color ?? tone.ink}
         />
       </View>
       <View style={[ui.row, ui.grow, stack && styles.column]}>
@@ -119,19 +137,30 @@ export function ActivityRow({ row, recent = false }: { row: Row; recent?: boolea
                   ? t.debtPayment
                   : e.merchant || t[categoryOf(e) ?? e.kind]}
           </Text>
-          <Text style={styles.subtitle}>{subtitle}</Text>
+          {!!subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
         </View>
-        <Text
-          style={[
-            styles.value,
-            {
-              color:
-                sign(e) === "+" ? color.positive : sign(e) === "−" ? color.negative : color.ink,
-            },
-          ]}
-        >
-          {amount}
-        </Text>
+        <View style={{ alignItems: "flex-end", maxWidth: stack ? "100%" : "49%" }}>
+          <Text
+            style={[
+              styles.value,
+              {
+                color:
+                  sign(e) === "+"
+                    ? color.positive
+                    : recent && sign(e) === "−"
+                      ? color.negative
+                      : color.ink,
+              },
+            ]}
+          >
+            {amount}
+          </Text>
+          {!recent && !!account && (
+            <Text style={[styles.subtitle, { textAlign: "right" }]}>
+              {[account, destination].filter(Boolean).join(" → ")}
+            </Text>
+          )}
+        </View>
       </View>
     </Button>
   );
@@ -151,7 +180,7 @@ export function Calendar({
   select: (date: string) => void;
 }) {
   const { language, t } = useDemo();
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
   const start = new Date(month + "-01");
   const offset = (start.getUTCDay() + 6) % 7;
   const days = Number(end.slice(-2));
@@ -164,15 +193,13 @@ export function Calendar({
   const selectedHoliday = selected ? getIndonesianHoliday(selected) : undefined;
   return (
     <View style={styles.calendarWrap}>
-      <ScrollView
-        horizontal
-        style={{ marginHorizontal: -4 }}
-        contentContainerStyle={styles.calendarContainer}
-      >
-        <View style={[styles.calendar, { width: Math.max(336, Math.min(width, 620) - 24) }]}>
+      <View style={styles.calendar}>
+        <View style={styles.weekRow}>
           {Array.from({ length: 7 }, (_, i) => (
             <Text
               key={i}
+              numberOfLines={1}
+              adjustsFontSizeToFit
               style={[
                 styles.cell,
                 styles.week,
@@ -183,66 +210,71 @@ export function Calendar({
               {weekday.format(new Date(Date.UTC(2027, 0, 4 + i)))}
             </Text>
           ))}
-          {Array.from({ length: offset }, (_, i) => (
-            <View key={"gap" + i} style={styles.cell} />
-          ))}
-          {Array.from({ length: days }, (_, i) => {
-            const date = month + "-" + String(i + 1).padStart(2, "0");
-            const rows = marksFor(date);
-            const current = date === selected;
-            const marks = new Set(rows);
-            const kind = getCalendarDayKind(date);
-            const holiday = getIndonesianHoliday(date);
-            const labelParts = [
-              full.format(new Date(date)),
-              holiday ? t.nationalHoliday + ": " + holiday : null,
-              t.activity + " " + rows.length,
-            ].filter(Boolean);
-            return (
-              <Button
-                key={date}
-                testID={"day-" + date}
-                accessibilityLabel={labelParts.join(", ")}
-                accessibilityState={{ selected: current }}
-                onPress={() => select(date)}
-                style={[styles.cell, current && styles.day]}
-              >
-                <Text
-                  style={[
-                    ui.label,
-                    !current && kind === "friday" && styles.friday,
-                    !current && kind === "weekend" && styles.weekend,
-                    !current && kind === "holiday" && styles.holiday,
-                    current && styles.light,
-                  ]}
-                >
-                  {i + 1}
-                </Text>
-                <View style={styles.marks}>
-                  {holiday && !current && <View style={styles.holidayBar} />}
-                  {[...marks].map((mark) => (
-                    <View
-                      key={mark}
-                      style={[
-                        styles.mark,
-                        {
-                          backgroundColor: current
-                            ? color.cream
-                            : mark === "+"
-                              ? color.positive
-                              : mark === "−"
-                                ? color.negative
-                                : color.coffee,
-                        },
-                      ]}
-                    />
-                  ))}
-                </View>
-              </Button>
-            );
-          })}
         </View>
-      </ScrollView>
+        {Array.from({ length: Math.ceil((offset + days) / 7) }, (_, week) => (
+          <View key={week} style={styles.weekRow} testID={"calendar-week-" + week}>
+            {Array.from({ length: 7 }, (_, column) => {
+              const i = week * 7 + column - offset;
+              if (i < 0 || i >= days) return <View key={column} style={styles.cell} />;
+              const date = month + "-" + String(i + 1).padStart(2, "0");
+              const rows = marksFor(date);
+              const current = date === selected;
+              const marks = new Set(rows);
+              const kind = getCalendarDayKind(date);
+              const holiday = getIndonesianHoliday(date);
+              const labelParts = [
+                full.format(new Date(date)),
+                holiday ? t.nationalHoliday + ": " + holiday : null,
+                t.activity + " " + rows.length,
+              ].filter(Boolean);
+              return (
+                <Button
+                  key={date}
+                  testID={"day-" + date}
+                  accessibilityLabel={labelParts.join(", ")}
+                  accessibilityState={{ selected: current }}
+                  onPress={() => select(date)}
+                  style={[styles.cell, { paddingHorizontal: 0 }, current && styles.day]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    style={[
+                      ui.label,
+                      !current && kind === "friday" && styles.friday,
+                      !current && kind === "weekend" && styles.weekend,
+                      !current && kind === "holiday" && styles.holiday,
+                      current && styles.light,
+                    ]}
+                  >
+                    {i + 1}
+                  </Text>
+                  <View style={styles.marks}>
+                    {holiday && !current && <View style={styles.holidayBar} />}
+                    {[...marks].map((mark) => (
+                      <View
+                        key={mark}
+                        style={[
+                          styles.mark,
+                          {
+                            backgroundColor: current
+                              ? color.cream
+                              : mark === "+"
+                                ? color.positive
+                                : mark === "−"
+                                  ? color.negative
+                                  : color.coffee,
+                          },
+                        ]}
+                      />
+                    ))}
+                  </View>
+                </Button>
+              );
+            })}
+          </View>
+        ))}
+      </View>
       {selectedHoliday && (
         <Text style={styles.holidayNote}>
           {Number(selected.slice(-2))} · {selectedHoliday}
@@ -267,16 +299,22 @@ function Journal({
 }: {
   data: NonNullable<ReturnType<typeof useAccess>["totals"]>["activity"];
 }) {
-  const { t, language, currency: preferred } = useDemo();
+  const { t, language, show, currency: preferred } = useDemo();
   const { width, fontScale } = useWindowDimensions();
-  const [month, setMonth] = useState(data.day.slice(0, 7));
-  const [selected, select] = useState(data.day);
-  const [calendar, setCalendar] = useState(false);
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState(false);
-  const [kind, setKind] = useState<Transaction["kind"]>();
-  const [account, setAccount] = useState("");
-  const [currency, setCurrency] = useState<Currency>(preferred);
+  const [month, setMonth] = useRestoredState("Activity.month", data.day.slice(0, 7));
+  const [selected, select] = useRestoredState("Activity.selected", data.day);
+  const [calendar, setCalendar] = useRestoredState("Activity.calendar", false);
+  const [query, setQuery] = useRestoredState("Activity.query", "");
+  const [filters, setFilters] = useRestoredState("Activity.filters", false);
+  const [restoredKind, setKind] = useRestoredState<Transaction["kind"] | undefined>(
+    "Activity.kind",
+    undefined,
+  );
+  const kind = restoredKind ?? undefined;
+  const [account, setAccount] = useRestoredState("Activity.account", "");
+  const [currency, setCurrency] = useRestoredState<Currency>("Activity.currency", preferred);
+  const [searching, setSearching] = useRestoredState("Activity.searching", false);
+  const [picking, setPicking] = useRestoredState("Activity.picking", false);
   const term = query.trim().toLowerCase();
   function include(row: Row) {
     const e = row.event;
@@ -306,7 +344,13 @@ function Journal({
     ];
     if (e.kind === "expense")
       for (const split of e.splits) {
-        fields.push(t[labels.find((c) => c === split.category) ?? "other"]);
+        fields.push(
+          t[
+            customKey(split.category)
+              ? split.category
+              : (labels.find((c) => c === split.category) ?? "other")
+          ],
+        );
         const parent = parentCategory(split.category);
         if (parent) fields.push(t[parent]);
       }
@@ -335,79 +379,165 @@ function Journal({
       new Date(date),
     );
   const metrics = [
-    ["income", period.totals.income],
-    ["expense", period.totals.monthlyExpense],
-    ["netFlow", period.totals.cashFlow],
+    ["income", period.totals.income, iconTone.mint],
+    ["expense", period.totals.monthlyExpense, iconTone.peach],
   ] as const;
-  const wide =
-    width / fontScale >= 365 &&
-    metrics.every(([, v]) => formatMoney(v, currency, language).length <= 12);
+  const stack =
+    width / fontScale < 300 ||
+    metrics.some(
+      ([, n]) =>
+        formatMoney(n, currency, language).length * 10 * fontScale >
+        (Math.min(width, 620) - 100) / 2,
+    );
+  const yesterday = new Date(Date.parse(data.day) - 86400000).toISOString().slice(0, 10);
+  const shortCuts = [
+    [undefined, t.every],
+    ["income", t.incoming],
+    ["expense", t.outgoing],
+    ["transfer", t.transfer],
+  ] as const;
   return (
-    <Page title={t.activity}>
-      <View style={styles.between}>
-        <Button
-          accessibilityLabel={t.previousMonth}
-          onPress={() => jump(-1)}
-          disabled={month === "1000-01"}
-        >
-          <Icon name="back" />
-        </Button>
-        <Text style={[ui.heading, styles.shrink]}>
-          {fmt(month + "-01", { month: "long", year: "numeric" })}
-        </Text>
-        <Button
-          accessibilityLabel={t.nextMonth}
-          disabled={month >= data.day.slice(0, 7)}
-          onPress={() => jump(1)}
-        >
-          <View style={styles.next}>
+    <Page
+      pageKey="Activity"
+      title={t.activity}
+      profileButton={false}
+      actions={
+        <>
+          <Button
+            style={[styles.tool, searching && styles.active]}
+            accessibilityLabel={searching ? t.close : t.search}
+            accessibilityState={{ expanded: searching }}
+            onPress={() => {
+              setSearching(!searching);
+              if (searching) {
+                setQuery("");
+                setFilters(false);
+              }
+            }}
+          >
+            <Icon
+              name={searching ? "close" : "search"}
+              tint={searching ? color.cream : color.ink}
+            />
+          </Button>
+          <Button
+            style={[styles.tool, calendar && styles.active]}
+            accessibilityLabel={calendar ? t.list : t.calendar}
+            accessibilityState={{ selected: calendar }}
+            onPress={() => setCalendar(!calendar)}
+          >
+            <Icon name={calendar ? "list" : "calendar"} tint={calendar ? color.cream : color.ink} />
+          </Button>
+        </>
+      }
+    >
+      {searching && (
+        <View style={ui.row}>
+          <View style={styles.search}>
+            <Icon name="search" size={19} />
+            <TextInput
+              style={[ui.body, ui.grow, { color: color.ink, minHeight: 48 }]}
+              placeholder={t.search}
+              placeholderTextColor={color.muted}
+              accessibilityLabel={t.search}
+              value={query}
+              onChangeText={setQuery}
+              autoCorrect={false}
+              autoComplete="off"
+            />
+            {!!query && (
+              <Button accessibilityLabel={t.clear} onPress={() => setQuery("")}>
+                <Icon name="close" size={18} />
+              </Button>
+            )}
+          </View>
+          <Button
+            style={styles.tool}
+            accessibilityLabel={t.filter}
+            accessibilityState={{ expanded: filters }}
+            onPress={() => setFilters(!filters)}
+          >
+            <Icon name="filter" tint={filters || account ? color.action : color.ink} />
+          </Button>
+        </View>
+      )}
+      <View style={{ gap: space.sm }}>
+        <View style={[ui.row, ui.center]}>
+          <Button
+            accessibilityLabel={t.previousMonth}
+            onPress={() => jump(-1)}
+            disabled={month === "1000-01"}
+          >
             <Icon name="back" />
-          </View>
-        </Button>
-      </View>
-      <View style={[styles.summary, wide && styles.row]} accessibilityLabel={t.monthTotals}>
-        <View pointerEvents="none" style={styles.art}>
-          <Sunrise />
-        </View>
-        {metrics.map(([label, value]) => (
-          <View key={label} style={wide ? ui.grow : styles.between}>
-            <Text style={[styles.subtitle, styles.light]}>{t[label]}</Text>
-            <Text style={[styles.value, styles.light]}>
-              {formatMoney(value, currency, language)}
+          </Button>
+          <Button
+            style={styles.shrink}
+            accessibilityState={{ expanded: picking }}
+            onPress={() => setPicking(!picking)}
+          >
+            <Text style={[ui.heading, { textAlign: "center" }]}>
+              {fmt(month + "-01", { month: "long", year: "numeric" })}
             </Text>
-          </View>
-        ))}
-      </View>
-      <View style={ui.row}>
-        <View style={styles.search}>
-          <Icon name="search" size={19} />
-          <TextInput
-            style={[ui.body, ui.grow, { color: color.ink, minHeight: 48 }]}
-            placeholder={t.search}
-            placeholderTextColor={color.muted}
-            accessibilityLabel={t.search}
-            value={query}
-            onChangeText={setQuery}
-            autoCorrect={false}
-            autoComplete="off"
-          />
-          {!!query && (
-            <Button accessibilityLabel={t.clear} onPress={() => setQuery("")}>
-              <Icon name="close" size={18} />
-            </Button>
-          )}
+          </Button>
+          <Button
+            accessibilityLabel={t.nextMonth}
+            disabled={month >= data.day.slice(0, 7)}
+            onPress={() => jump(1)}
+          >
+            <View style={styles.next}>
+              <Icon name="back" />
+            </View>
+          </Button>
         </View>
-        <Button
-          style={styles.filter}
-          accessibilityLabel={t.filter}
-          accessibilityState={{ expanded: filters }}
-          onPress={() => setFilters(!filters)}
+        {picking && (
+          <View style={styles.wrap}>
+            {Array.from({ length: 6 }, (_, i) => {
+              const d = new Date(data.day.slice(0, 7) + "-01");
+              d.setUTCMonth(d.getUTCMonth() - i);
+              const key = d.toISOString().slice(0, 7);
+              return (
+                <Choice
+                  key={key}
+                  text={fmt(key + "-01", { month: "short", year: "numeric" })}
+                  active={month === key}
+                  onPress={() => {
+                    setMonth(key);
+                    select(i ? key + "-01" : data.day);
+                    setPicking(false);
+                  }}
+                />
+              );
+            })}
+          </View>
+        )}
+        <View
+          style={[ui.row, stack && styles.column, { gap: 11 }]}
+          accessibilityLabel={t.monthTotals}
         >
-          <Icon
-            name="filter"
-            tint={kind || account || currency !== preferred ? color.action : color.ink}
-          />
-        </Button>
+          {metrics.map(([label, value, tone]) => (
+            <Button
+              key={label}
+              style={[styles.summary, !stack && ui.grow, { backgroundColor: tone.surface }]}
+              onPress={() => setKind(label)}
+            >
+              <View pointerEvents="none" style={[styles.orbit, { borderColor: tone.ink }]} />
+              <View style={ui.row}>
+                <View
+                  style={[
+                    ui.center,
+                    { backgroundColor: tone.ink + "18", width: 24, height: 24, borderRadius: 9 },
+                  ]}
+                >
+                  <Icon name={label} size={16} tint={tone.ink} />
+                </View>
+                <Text style={[ui.label, { color: tone.ink, fontSize: 13 }]}>{t[label]}</Text>
+              </View>
+              <Text style={[ui.amount, { fontSize: width < 365 ? 16 : 19, letterSpacing: -0.5 }]}>
+                {formatMoney(value, currency, language)}
+              </Text>
+            </Button>
+          ))}
+        </View>
       </View>
       {filters && (
         <Card>
@@ -425,9 +555,12 @@ function Journal({
             ))}
           </View>
           <View style={styles.wrap}>
-            <Choice text={t.every} active={!kind} onPress={() => setKind(undefined)} />
             {kinds
-              .filter((k) => portfolioEnabled() || (k !== "stock" && k !== "gold"))
+              .filter(
+                (k) =>
+                  !shortCuts.some(([id]) => id === k) &&
+                  (portfolioEnabled() || (k !== "stock" && k !== "gold")),
+              )
               .map((k) => (
                 <Choice
                   key={k}
@@ -462,22 +595,6 @@ function Journal({
           </Button>
         </Card>
       )}
-      <View style={styles.toggle}>
-        {(["list", "calendar"] as const).map((mode) => {
-          const active = calendar === (mode === "calendar");
-          return (
-            <Button
-              key={mode}
-              style={[styles.mode, active && styles.active]}
-              accessibilityState={{ selected: active }}
-              onPress={() => setCalendar(mode === "calendar")}
-            >
-              <Icon name={mode} tint={active ? color.cream : color.ink} size={18} />
-              <Text style={[ui.label, styles.shrink, active && styles.light]}>{t[mode]}</Text>
-            </Button>
-          );
-        })}
-      </View>
       {calendar && (
         <Calendar
           month={month}
@@ -487,6 +604,42 @@ function Journal({
           select={select}
         />
       )}
+      <View style={[ui.row, { gap: 6, flexWrap: "wrap" }]}>
+        {shortCuts.map(([key, label]) => (
+          <Button
+            key={label}
+            accessibilityState={{ selected: kind === key }}
+            style={[
+              styles.chip,
+              { flexBasis: width / fontScale < 310 ? "45%" : "21%" },
+              kind === key && styles.active,
+            ]}
+            onPress={() => setKind(key)}
+          >
+            <Text style={[ui.label, { fontSize: 13 }, kind === key && styles.light]}>{label}</Text>
+          </Button>
+        ))}
+      </View>
+      {!!(account || currency !== preferred || !shortCuts.some(([id]) => id === kind)) && (
+        <Button
+          onPress={() => {
+            setAccount("");
+            setKind(undefined);
+            setCurrency(preferred);
+          }}
+        >
+          <Text style={ui.link}>
+            {[
+              account && data.book.accounts.find((a) => a.id === account)?.name,
+              currency,
+              kind && t[kind],
+              t.clear,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        </Button>
+      )}
       {allDates && (
         <Text style={ui.body}>
           {t.allDates} · {currency}
@@ -494,20 +647,65 @@ function Journal({
       )}
       {!groups.size && (
         <Card>
-          <Text style={ui.body}>{term || kind || account ? t.noResults : t.noHistory}</Text>
+          <View style={[ui.center, { gap: space.md, paddingVertical: space.md }]}>
+            <View style={[styles.icon, { backgroundColor: iconTone.blue.surface }]}>
+              <Icon name="calendar" tint={iconTone.blue.ink} />
+            </View>
+            <Text style={ui.heading}>{term || kind || account ? t.noResults : t.noHistory}</Text>
+            {term || kind || account ? (
+              <Button
+                onPress={() => {
+                  setQuery("");
+                  setAccount("");
+                  setKind(undefined);
+                  setFilters(false);
+                }}
+              >
+                <Text style={ui.link}>{t.removeFilters}</Text>
+              </Button>
+            ) : (
+              <Button onPress={() => show("chooser")}>
+                <Text style={ui.link}>{t.add}</Text>
+              </Button>
+            )}
+          </View>
         </Card>
       )}
       {[...groups].map(([date, rows]) => (
-        <Card key={date}>
-          <Text style={ui.heading}>
-            {fmt(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
-          </Text>
-          {rows.length ? (
-            rows.map((row) => <ActivityRow key={row.id} row={row} />)
-          ) : (
-            <Text style={ui.body}>{t.noDay}</Text>
-          )}
-        </Card>
+        <View key={date} style={{ gap: 10 }}>
+          <View style={styles.between}>
+            <Text style={ui.label}>
+              {date === data.day
+                ? t.todayGroup + " · "
+                : date === yesterday
+                  ? t.yesterdayGroup + " · "
+                  : ""}
+              {fmt(date, {
+                day: "numeric",
+                month: "long",
+                ...(allDates ? ({ year: "numeric" } as const) : {}),
+              })}
+            </Text>
+            <Text style={styles.subtitle}>
+              {rows.length}{" "}
+              {language === "en" && rows.length === 1 ? "transaction" : t.transactionsCount}
+            </Text>
+          </View>
+          <View style={styles.group}>
+            {rows.length ? (
+              rows.map((row, i) => (
+                <View key={row.id}>
+                  {i > 0 && (
+                    <View style={{ marginLeft: 52, height: 1, backgroundColor: color.line }} />
+                  )}
+                  <ActivityRow row={row} />
+                </View>
+              ))
+            ) : (
+              <StatusRow icon="calendar" text={t.noDay} />
+            )}
+          </View>
+        </View>
       ))}
     </Page>
   );
@@ -524,23 +722,20 @@ function Choice({ text, active, onPress }: { text: string; active: boolean; onPr
   );
 }
 const styles = StyleSheet.create({
-  entry: { ...ui.row, gap: 8, justifyContent: "flex-start", paddingVertical: 4 },
-  smallIcon: { width: 34, height: 34, borderRadius: 17 },
-  icon: { ...ui.center, width: 40, height: 40, borderRadius: 20, backgroundColor: color.sand },
+  entry: { ...ui.row, gap: space.md, justifyContent: "flex-start", paddingVertical: space.xs },
+  icon: { ...ui.center, width: 42, height: 42, borderRadius: 15 },
   subtitle: { ...ui.body, fontSize: 12, marginTop: 2 },
   value: { ...ui.amount, fontSize: 14, flexShrink: 1 },
   shrink: { flexShrink: 1 },
   column: { flexDirection: "column", alignItems: "stretch", gap: 2 },
   calendarWrap: { gap: 4 },
-  calendarContainer: { flexGrow: 1 },
+  weekRow: { flexDirection: "row" },
   calendar: {
     backgroundColor: color.paper,
     borderRadius: radius.card,
-    flexDirection: "row",
-    flexWrap: "wrap",
     paddingVertical: 8,
   },
-  cell: { width: "14.285%", minWidth: 0 },
+  cell: { flex: 1, minWidth: 0 },
   week: { ...ui.label, fontSize: 12, textAlign: "center", paddingVertical: 8 },
   friday: { color: color.positive },
   weekend: { color: color.negative },
@@ -549,20 +744,36 @@ const styles = StyleSheet.create({
   holidayNote: { ...ui.label, fontSize: 12, color: color.holiday, paddingHorizontal: 8 },
   holidayHint: { ...ui.body, fontSize: 12, color: color.holiday, paddingHorizontal: 8 },
   day: { backgroundColor: color.action, borderRadius: 24 },
-  marks: { height: 5, gap: 3, flexDirection: "row", marginTop: 3 },
+  marks: { height: 5, gap: 2, flexDirection: "row", marginTop: 3 },
   mark: { width: 5, height: 5, borderRadius: 3 },
   between: { ...ui.row, justifyContent: "space-between", flexWrap: "wrap" },
   next: { transform: [{ rotate: "180deg" }] },
   summary: {
-    backgroundColor: color.coffee,
     borderRadius: radius.card,
     overflow: "hidden",
-    padding: space.page,
-    gap: 8,
-    paddingBottom: 24,
+    padding: 14,
+    alignItems: "flex-start",
+    gap: 11,
   },
-  row: { flexDirection: "row" },
-  art: { position: "absolute", top: 0, bottom: 0, right: 0, left: 0, opacity: 0.25 },
+  orbit: {
+    position: "absolute",
+    borderRadius: 36,
+    borderWidth: 12,
+    right: -52,
+    top: -51,
+    width: 98,
+    height: 98,
+    opacity: 0.07,
+    transform: [{ rotate: "36deg" }],
+  },
+  tool: { ...shadow, backgroundColor: color.paper, borderRadius: 16 },
+  chip: { ...shadow, backgroundColor: color.paper, borderRadius: 15, flexGrow: 1 },
+  group: {
+    ...shadow,
+    backgroundColor: color.paper,
+    borderRadius: radius.card,
+    paddingHorizontal: 14,
+  },
   light: { color: color.cream },
   search: {
     ...ui.row,
@@ -571,9 +782,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 10,
   },
-  filter: { backgroundColor: color.paper },
-  toggle: { flexDirection: "row", backgroundColor: color.sand, borderRadius: 12 },
-  mode: { ...ui.row, flex: 1, padding: 6 },
   active: { backgroundColor: color.coffee },
   wrap: { ...ui.row, flexWrap: "wrap" },
   choice: { backgroundColor: color.sand, paddingHorizontal: 12, maxWidth: "100%" },

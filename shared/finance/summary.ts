@@ -8,7 +8,7 @@ import {
   increase,
   key,
   money,
-  parentCategory,
+  budgetParent,
   type Book,
   type Currency,
   type Fund,
@@ -39,7 +39,7 @@ function feeAmount(amount = 0) {
 export function monthlyExpenseBudget(spent: ReadonlyMap<string, number>) {
   const used = new Map(spent);
   for (const [category, amount] of spent) {
-    const parent = parentCategory(category);
+    const parent = budgetParent(category);
     if (parent && parent !== category) increase(used, parent, amount);
   }
   return used;

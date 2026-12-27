@@ -1,3 +1,4 @@
+import {options,saveOptions} from "./vault";
 import { check } from "../../../shared/finance";
 import {
   stable,
@@ -35,7 +36,7 @@ const same = (a: unknown, b: unknown) => stable(a) === stable(b);
 function emptyProfile(local: SyncBook) {
   return (
     !local.history.length &&
-    !local.budgets.length &&
+    !local.custom && !local.budgets.length &&
     local.accounts.length === 2 &&
     local.accounts.every(
       (a) =>
@@ -52,21 +53,113 @@ function extendsHistory(book: SyncBook, base: SyncBook) {
   );
 }
 
-// Only disjoint additions are eligible for an explicit merge. Never guess between edits.
-function combine(base: SyncBook, local: SyncBook, remote: SyncBook) {
+type Row = SyncBook["history"][number];
+type Review = {
+  kind: "income" | "expense";
+  date: string;
+  account: string;
+  currency: "IDR" | "USD";
+  original: number;
+  local: number;
+  cloud: number;
+};
+type Plan = {
+  before: string;
+  remote: SyncBook;
+  revision: number;
+  prefix: number;
+  localCount: number;
+  cloudCount: number;
+  merged: SyncBook;
+} & ({ review?: never } | { review: Review; theirs: Row });
+// Only expose a choice when the amounts are the entire difference.
+function comparable(r: Row) {
+  const e = r.event;
+  if (r.state !== "posted") return;
+  if (e.kind === "income") return { ...e, amount: 0 };
+  if (e.kind === "expense" && e.splits.length === 1 && e.splits[0].amount === e.amount)
+    return { ...e, amount: 0, splits: [{ ...e.splits[0], amount: 0 }] };
+}
+function combine(
+  base: SyncBook,
+  local: SyncBook,
+  remote: SyncBook,
+  revision: number,
+): Plan | undefined {
   if (
     !extendsHistory(local, base) ||
     !extendsHistory(remote, base) ||
     !same(local.accounts, remote.accounts) ||
-    !same(local.budgets, remote.budgets)
+    !same(local.custom??{},remote.custom??{}) || !same(local.budgets, remote.budgets)
   )
     return;
-  const additions = local.history.slice(base.history.length);
-  const ids = new Set(remote.history.map((r) => r.event.id));
-  if (!additions.length || additions.some((r) => ids.has(r.event.id) || r.version !== 1)) return;
-  const merged = { ...remote, history: [...remote.history, ...additions] };
-  validateSyncBook(merged);
-  return merged;
+  const prefix = base.history.length;
+  const additions = local.history.slice(prefix),
+    incoming = remote.history.slice(prefix);
+  if (!additions.length || !incoming.length) return;
+  const plan = {
+    before: stable(local),
+    remote,
+    revision,
+    prefix,
+    localCount: additions.length,
+    cloudCount: incoming.length,
+  };
+  const ids = new Set(incoming.map((r) => r.event.id));
+  const overlap = new Set(additions.filter((r) => ids.has(r.event.id)).map((r) => r.event.id));
+  if (!overlap.size) {
+    const merged = { ...remote, history: [...remote.history, ...additions] };
+    try {
+      validateSyncBook(merged);
+    } catch {
+      return;
+    }
+    return { ...plan, merged };
+  }
+  if (overlap.size !== 1) return;
+  const [id] = overlap;
+  const left = additions.filter((r) => r.event.id === id),
+    right = incoming.filter((r) => r.event.id === id);
+  if (left.length !== 1 || right.length !== 1) return;
+  const ours = left[0],
+    theirs = right[0],
+    original = base.history
+      .slice()
+      .reverse()
+      .find((r) => r.event.id === id);
+  const e = ours.event;
+  if (
+    !original ||
+    (e.kind !== "income" && e.kind !== "expense") ||
+    !comparable(ours) ||
+    !same(comparable(ours), comparable(theirs)) ||
+    !same(comparable(ours), comparable(original))
+  )
+    return;
+  const account = local.accounts.find((a) => a.id === e.account);
+  if (!account) return;
+  const tail = additions.map((r) => (r === ours ? { ...r, version: theirs.version + 1 } : r));
+  const merged = { ...remote, history: [...remote.history, ...tail] };
+  try {
+    validateSyncBook(merged);
+  } catch {
+    return;
+  }
+  if (e.amount === theirs.event.amount) return { ...plan, merged };
+  return {
+    ...plan,
+    merged,
+    theirs,
+    review: {
+      kind: e.kind,
+      account: account.name,
+      date: e.date,
+      currency: e.currency,
+      local: e.amount,
+      cloud: theirs.event.amount,
+      original: original.event.amount,
+    },
+  };
 }
 
 export class BookSync {
@@ -76,7 +169,7 @@ export class BookSync {
   private revision = 0;
   private failures = 0;
   private retryAt = 0;
-  private mergePlan?: { before: string; remote: SyncBook; merged: SyncBook; revision: number };
+  private mergePlan?: Plan;
   constructor(
     private db: Database,
     private owner: string,
@@ -119,7 +212,12 @@ export class BookSync {
       status: this.state === "invalid" ? "invalid" : status,
       enabled: !!q?.enabled,
       checked: q?.checked,
-      canMerge: !!q?.enabled && !!this.mergePlan,
+      canMerge: !!q?.enabled && !!this.mergePlan && !this.mergePlan.review,
+      review: q?.enabled ? this.mergePlan?.review : undefined,
+      counts:
+        q?.enabled && this.mergePlan
+          ? { local: this.mergePlan.localCount, cloud: this.mergePlan.cloudCount }
+          : undefined,
     };
   }
   stop() {
@@ -157,10 +255,12 @@ export class BookSync {
       this.update("invalid");
     }
   }
-  private apply(local: SyncBook, remote: SyncBook, replaceTail = false) {
+  private apply(local: SyncBook, remote: SyncBook, prefix = local.history.length) {
     const db = this.db,
       owner = this.owner;
     validateSyncBook(remote);
+    check(Object.keys(local.custom??{}).every(k=>Object.hasOwn(remote.custom??{},k)),"Category removed");
+    if(remote.custom)saveOptions(db,owner,{...options(db,owner),custom:remote.custom});
     check(
       remote.history.every((r) => r.event.date <= this.day()),
       "Future entry",
@@ -192,16 +292,26 @@ export class BookSync {
         b.currency,
         b.limit,
       );
-    if (replaceTail) {
-      // Reorder concurrent additions to put the confirmed server prefix first.
-      const preserved = new Set(remote.history.map(stable));
+    check(
+      same(remote.history.slice(0, prefix), local.history.slice(0, prefix)),
+      "Divergent history",
+    );
+    if (prefix < local.history.length) {
+      // Retain every local edit, allowing renumbering after a simultaneous correction.
+      const identity = (r: Row) => stable({ event: r.event, state: r.state, at: r.at });
+      const preserved = new Set(remote.history.slice(prefix).map(identity));
       check(
-        local.history.every((r) => preserved.has(stable(r))),
+        local.history.slice(prefix).every((r) => preserved.has(identity(r))),
         "Would lose a revision",
       );
-      db.runSync("DELETE FROM journal WHERE owner=?", owner);
-    } else check(extendsHistory(remote, local), "Divergent history");
-    for (const r of remote.history.slice(replaceTail ? 0 : local.history.length))
+      db.runSync(
+        "DELETE FROM journal WHERE owner=? AND sequence IN (SELECT sequence FROM journal WHERE owner=? ORDER BY sequence LIMIT -1 OFFSET ?)",
+        owner,
+        owner,
+        prefix,
+      );
+    }
+    for (const r of remote.history.slice(prefix))
       writeRevision(db, owner, r.event, r.version, r.state, r.at);
     check(same(syncBook(db, owner), remote), "Round trip failed");
   }
@@ -218,13 +328,38 @@ export class BookSync {
   }
   merge() {
     const p = this.mergePlan;
-    if (!p || !this.queue()?.enabled) return false;
+    if (!p || p.review) return false;
+    return this.commitPlan(p);
+  }
+  resolve(review: Review, choice: "local" | "cloud") {
+    const p = this.mergePlan;
+    if (!p?.review || p.review !== review || !["local", "cloud"].includes(choice)) return false;
+    return this.commitPlan(p, choice);
+  }
+  private commitPlan(p: Plan, choice?: "local" | "cloud") {
+    const q = this.queue();
+    if (!q?.enabled || this.signal || q.op || this.state !== "conflict") return false;
     this.mergePlan = undefined;
     try {
       atomic(this.db, () => {
         const local = syncBook(this.db, this.owner);
         check(stable(local) === p.before, "Local change");
-        this.apply(local, p.merged, true);
+        let result = p.merged;
+        if (p.review && choice === "cloud") {
+          // A cloud choice is a new explicit correction after preserving the local one.
+          result = {
+            ...result,
+            history: [
+              ...result.history,
+              {
+                ...p.theirs,
+                version: p.theirs.version + 2,
+                at: new Date(this.now()).toISOString(),
+              },
+            ],
+          };
+        }
+        this.apply(local, result, p.prefix);
         this.ack(p.remote, p.revision);
       });
       this.update("pending");
@@ -234,7 +369,10 @@ export class BookSync {
       return false;
     }
   }
-  async run(manual = false): Promise<boolean> {
+  run(manual = false): Promise<boolean> {
+    return this.exchange(manual, true);
+  }
+  private async exchange(manual: boolean, recheck: boolean): Promise<boolean> {
     const q = this.queue(true);
     if (
       !q?.enabled ||
@@ -286,14 +424,7 @@ export class BookSync {
             if (!same(local, remote)) {
               if (!pristine && stable(local) !== q.baseline) {
                 if (q.baseline) {
-                  const merged = combine(JSON.parse(q.baseline), local, remote);
-                  if (merged)
-                    this.mergePlan = {
-                      before: stable(local),
-                      remote,
-                      merged,
-                      revision: head.revision,
-                    };
+                  this.mergePlan = combine(JSON.parse(q.baseline), local, remote, head.revision);
                 }
                 return false;
               }
@@ -342,7 +473,14 @@ export class BookSync {
         op: q.op!,
         book,
       });
-      if (!reply) return false;
+      if (!reply) {
+        // A competing writer won after our pull. Read the new head once.
+        if (recheck && this.state === "pending" && active()) {
+          this.signal = undefined;
+          return this.exchange(false, false);
+        }
+        return false;
+      }
       check(reply.revision === q.base + 1, "Unexpected version");
       atomic(this.db, () => this.ack(book, reply.revision));
       this.update(this.queue()?.dirty ? "pending" : "synced");

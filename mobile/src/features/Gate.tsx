@@ -1,14 +1,16 @@
 import { portfolioEnabled } from "../data/portfolio";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {Resume, ResumeContext} from "../ui/resume";
+import { useLayoutEffect, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCapture, protectScreen } from "../ui/capture";
 import { ActivityIndicator, AppState, Text, View } from "react-native";
 import type { LocalAccess, Profile } from "../data/access";
 import { AccessContext, type Access } from "../ui/access";
-import { Button } from "../ui/components";
-import { useDemo } from "../ui/session";
+import { Button,Card } from "../ui/components";
+import { useDemo, type Panel } from "../ui/session";
 import { AutoSync } from "./SyncPanel";
 import { color, space, ui } from "../ui/theme";
-import { reminderPlan, jumatPlan, type Delivery } from "../data/alerts";
+import { inactivityPlan, lastRecording, type AlertTarget, reminderPlan, jumatPlan, type Delivery } from "../data/alerts";
+import { inactivityDefaults } from "../data/routines";
 import { quickAction } from "../data/receipts";
 import { Splash } from "./Splash";
 import { Welcome } from "./Welcome";
@@ -18,10 +20,32 @@ type State =
   | { view: "welcome"; device: LocalAccess; switching: boolean; existing: Profile[] }
   | { view: "home"; device: LocalAccess; profile: Profile; totals: Access["totals"] };
 
+function returnPanel(device: LocalAccess, reminder: AlertTarget | false, login = false): Panel | null {
+  // The native scanner may still be processing when Android reports "active".
+  const scan = device.receipts.ready ? device.receipts.take() : undefined;
+  if (scan) return { scan };
+  if (reminder) return reminder;
+  const selected = device.selected();
+  if (selected) return selected.goldId ? { bullion: selected.goldId } : "files";
+  return login || device.choosingGoogle ? "profile" : null;
+}
+
 export function Gate({ children }: { children: ReactNode }) {
   const { t, show, setCurrency, setLanguage, panel, language, reducedMotion } = useDemo();
+  const [resumeUI,setResumeUI]=useState(()=>new Resume());
+  const currentUI=useRef({resumeUI,panel});
+  useLayoutEffect(()=>{currentUI.current={resumeUI,panel}},[resumeUI,panel]);
+  const recover=useCallback((device:LocalAccess,priority:Panel|null)=>{
+    const next=new Resume();
+    try {
+      const raw=device.takeResume();
+      if(raw && !priority) next.load(raw);
+    } catch { /* A damaged UI snapshot must not block access to the ledger. */ }
+    setResumeUI(next);
+    return priority ?? next.panel;
+  },[]);
   const foreground = useRef(false);
-  const pendingReminder = useRef(false);
+  const pendingReminder = useRef<AlertTarget | false>(false);
   const startGoogle = useRef(false);
   const [delivery, setDelivery] = useState<Delivery>("alertsOff");
   const [state, setState] = useState<State>({ view: "boot" });
@@ -44,28 +68,37 @@ export function Gate({ children }: { children: ReactNode }) {
     let away = AppState.currentState === "background" || AppState.currentState === "inactive";
     function hide() {
       startGoogle.current = false;
+      if (!away && device?.receipts.ready) device.receipts.clear();
+      if(!away && device?.sessionOpen) {
+        try { device.saveResume(currentUI.current.resumeUI.snapshot(currentUI.current.panel)); }
+        catch { /* Always revoke access even when local storage is full. */ }
+      }
+      setResumeUI(new Resume());
       away = true;
       foreground.current = false;
-      if (device?.receipts.ready) device.receipts.clear();
       blockCapture();
-      device?.lock();
+      device?.suspend();
       show(null);
       setState({ view: "away" });
     }
-    function resume() {
+    function resume(returning = true) {
       away = false;
       foreground.current = true;
       if (!device || !deviceRef.current) return;
-      device.lock();
       show(null);
       try {
+        if (!returning) device.lock();
         const profile = device.active();
+        const totals = profile && returning && device.resumeSession() ? device.summary() : null;
         const action = quickAction(device.tools?.takeQuick());
         if (action) {
           device.receipts.clear();
           device.discard();
           pendingReminder.current = false;
-          if (profile) show(action);
+          if (profile) show(totals ? recover(device,action) : action);
+        } else if (totals) {
+          show(recover(device,returnPanel(device, pendingReminder.current)));
+          pendingReminder.current = false;
         } else if (
           profile &&
           (pendingReminder.current || device.receipts.ready || device.choosingGoogle)
@@ -73,10 +106,11 @@ export function Gate({ children }: { children: ReactNode }) {
           show("privacy");
         setState(
           profile
-            ? { view: "home", device, profile, totals: null }
+            ? { view: "home", device, profile, totals }
             : { view: "welcome", device, switching: false, existing: device.existing() },
         );
       } catch {
+        device.lock();
         setState({ view: "failed" });
       }
     }
@@ -98,15 +132,16 @@ export function Gate({ children }: { children: ReactNode }) {
         stopQuick = connection.tools?.listen(() => {
           if (disposed || away) return;
           blockCapture();
+          connection.suspend();
           resume();
         });
-        if (!away) resume();
+        if (!away) resume(false);
         try {
-          unsubscribe = connection.alerts?.listen(() => {
+          unsubscribe = connection.alerts?.listen((target) => {
             if (disposed) return;
-            pendingReminder.current = true;
+            pendingReminder.current = target ?? "reminders";
             blockCapture();
-            connection.lock();
+            connection.suspend();
             if (!away) resume();
           });
         } catch {
@@ -127,7 +162,7 @@ export function Gate({ children }: { children: ReactNode }) {
       unsubscribe?.();
       events.remove();
     };
-  }, [retry, show, blockCapture]);
+  }, [retry, show, blockCapture,recover]);
 
   const [priceVersion, bumpPrices] = useState(0);
   useEffect(() => {
@@ -136,7 +171,7 @@ export function Gate({ children }: { children: ReactNode }) {
   const idxOpen = panel === "idx";
   const bullionOpen = !!panel && typeof panel === "object" && "bullion" in panel;
   const pricesOpen = idxOpen || bullionOpen;
-  // Foreground transitions re-lock the profile. Check the cache only after unlocking.
+  // Background work stops while away, even during a recent PIN session.
   const unlocked = state.view === "home" && state.totals ? state.device : null;
   useEffect(() => {
     if (!unlocked || (!pricesOpen && !portfolioEnabled())) return;
@@ -178,6 +213,20 @@ export function Gate({ children }: { children: ReactNode }) {
         const jumatTimes = reminders.jumatBerkah?.enabled
           ? jumatPlan(reminders, summary.reviewedAt)
           : null;
+        if (unlocked.active() !== "demo") {
+          const prefs = reminders.inactivity ?? inactivityDefaults;
+          const remote = unlocked.sync()?.view();
+          if (!remote?.enabled) unlocked.inactivityStart("syncing", true);
+          const recording = prefs.recording
+            ? lastRecording(summary.activity.history) || unlocked.inactivityStart("recording")
+            : undefined;
+          const syncing = prefs.syncing && remote?.enabled
+            ? remote.checked || unlocked.inactivityStart("syncing")
+            : undefined;
+          if (recording !== undefined || syncing !== undefined)
+            return await unlocked.alerts.sync(times, language, ask, jumatTimes,
+              inactivityPlan(Date.now(), recording, syncing));
+        }
         return await unlocked.alerts.sync(times, language, ask, jumatTimes);
       } catch {
         return "alertsUnavailable";
@@ -187,12 +236,21 @@ export function Gate({ children }: { children: ReactNode }) {
   );
   useEffect(() => {
     let current = true;
-    if (unlocked)
+    if (!unlocked) return;
+    const remote = unlocked.sync();
+    function refresh() {
+      if (!unlocked?.sessionOpen) return;
       void syncAlerts().then((status) => {
         if (current) setDelivery(status);
       });
+    }
+    refresh();
+    const unsubscribe = remote?.subscribe(refresh);
+    const accountChanged = unlocked.google()?.subscribe(refresh);
     return () => {
       current = false;
+      unsubscribe?.();
+      accountChanged?.();
     };
   }, [syncAlerts, unlocked]);
 
@@ -202,7 +260,7 @@ export function Gate({ children }: { children: ReactNode }) {
   if (!__DEV__ || state.view === "failed" || state.view === "readError")
     return (
       <View style={[ui.grow, ui.center, { padding: space.page }]}>
-        <Text style={ui.body}>{state.view === "readError" ? t.refreshFailed : t.unavailable}</Text>
+        <Card><Text accessibilityRole="alert" style={ui.body}>{state.view === "readError" ? t.refreshFailed : t.unavailable}</Text>
         {__DEV__ && (
           <Button
             onPress={() => {
@@ -212,13 +270,13 @@ export function Gate({ children }: { children: ReactNode }) {
           >
             <Text style={ui.link}>{t.retryDb}</Text>
           </Button>
-        )}
+        )}</Card>
       </View>
     );
   if (state.view !== "home" && state.view !== "welcome")
     return (
       <View style={[ui.grow, ui.center, { backgroundColor: color.ivory }]}>
-        {state.view === "boot" && <ActivityIndicator color={color.coffee} />}
+        {state.view === "boot" && <View style={{width:"90%", maxWidth:540,gap:space.lg}} accessible accessibilityState={{busy:true}} accessibilityLabel="Noto"><ActivityIndicator color={color.coffee}/>{[148,94,94].map((height,i)=><View key={i} style={{height,borderRadius:22,backgroundColor:color.line}}/>)}</View>}
       </View>
     );
   const { device } = state;
@@ -240,18 +298,20 @@ export function Gate({ children }: { children: ReactNode }) {
           setState({ view: "home", device, profile, totals: created ? device.summary() : null });
           startGoogle.current = google && !created;
           show(created ? (google ? "profile" : null) : "privacy");
-          if (google && created) void device.google()?.login();
+          if (google && created) void device.google()?.login(device.googleSetup);
         }}
       />
     );
   const { profile, totals } = state;
   function lock() {
+    setResumeUI(new Resume());
     blockCapture();
     device.lock();
     show(null);
     setState({ view: "home", device, profile, totals: null });
   }
   function exit(switching: boolean, resetPin?: string) {
+    setResumeUI(new Resume());
     startGoogle.current = false;
     blockCapture();
     try {
@@ -276,9 +336,14 @@ export function Gate({ children }: { children: ReactNode }) {
             const tools = device.tools;
             if (!tools || deviceRef.current !== device || !foreground.current) return;
             device.discard();
-            lock();
+            show(null);
             void device.receipts.start(tools, source, totals.settings.currency).then((ready) => {
-              if (ready && deviceRef.current === device && foreground.current) show("privacy");
+              if (!ready || deviceRef.current !== device || !foreground.current) return;
+              if (!device.sessionOpen) show("privacy");
+              else {
+                const scan = device.receipts.take();
+                if (scan) show({ scan });
+              }
             });
           }
         : undefined,
@@ -323,6 +388,7 @@ export function Gate({ children }: { children: ReactNode }) {
     totals,
     google: totals ? device.google() : undefined,
     sync: totals ? device.sync() : undefined,
+    archive: totals ? device.archive() : undefined,
     lock,
     exit,
     reset: (pin) => exit(false, pin),
@@ -342,7 +408,15 @@ export function Gate({ children }: { children: ReactNode }) {
       importRows: (pin, grid, map, token) => device.importRows(pin, grid, map, token),
       attach: (pin, id, bytes) => device.attach(pin, id, bytes),
       attachment: (id) => device.attachment(id),
-      fileReceiver: () => device.fileReceiver(),
+      fileReceiver: () => {
+        const receive = device.fileReceiver();
+        return (file) => {
+          receive(file);
+          if (device.sessionOpen && deviceRef.current === device && foreground.current) {
+            show(file.goldId ? { bullion: file.goldId } : "files");
+          }
+        };
+      },
       selected: () => device.selected(),
       discard: () => device.discard(),
     },
@@ -359,24 +433,10 @@ export function Gate({ children }: { children: ReactNode }) {
         setLanguage(next.settings.language);
         setCurrency(next.settings.currency);
         setState({ view: "home", device, profile, totals: next });
-        const scan = device.receipts.take();
-        const selected = device.selected();
         const login = startGoogle.current && panel === "privacy";
         startGoogle.current = false;
         if (login) void device.google()?.login();
-        show(
-          scan
-            ? { scan }
-            : pendingReminder.current
-              ? "reminders"
-              : selected
-                ? selected.goldId
-                  ? { bullion: selected.goldId }
-                  : "files"
-                : login || device.choosingGoogle
-                  ? "profile"
-                  : null,
-        );
+        show(recover(device,returnPanel(device, pendingReminder.current, login)));
         pendingReminder.current = false;
         return true;
       } catch {
@@ -451,6 +511,8 @@ export function Gate({ children }: { children: ReactNode }) {
     },
     save(input, edit) {
       device.save(input, edit);
+      if (!totals && profile !== "demo" && (input.kind === "income" || input.kind === "expense"))
+        void device.alerts?.recordedWhileLocked?.();
       if (reload()) show("saved");
     },
   };
@@ -465,8 +527,10 @@ export function Gate({ children }: { children: ReactNode }) {
     }
     return true;
   }
-  return <AccessContext.Provider value={access}>
-    {access.google && access.sync && <AutoSync account={access.google} sync={access.sync} />}
-    {children}
-  </AccessContext.Provider>;
+  return (
+    <AccessContext.Provider value={access}>
+      {access.google && access.sync && <AutoSync account={access.google} sync={access.sync} />}
+      <ResumeContext.Provider value={totals?resumeUI:null}>{children}</ResumeContext.Provider>
+    </AccessContext.Provider>
+  );
 }

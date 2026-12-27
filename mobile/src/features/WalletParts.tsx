@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { Button } from "../ui/components";
 import { Icon, type SymbolName } from "../ui/Art";
-import { color, ui } from "../ui/theme";
+import { color, iconTone, radius, space, ui } from "../ui/theme";
 import { useDemo } from "../ui/session";
 import { formatMoney } from "../ui/copy";
 import { applyIdrEdit, formatIdrInput, MAX_IDR_DIGITS } from "../ui/moneyInput";
@@ -52,11 +52,23 @@ export function Line({
   warn?: boolean;
 }) {
   const { fontScale } = useWindowDimensions();
+  const tone =
+    icon === "bank" || icon === "wallet"
+      ? iconTone.blue
+      : icon === "investment"
+        ? iconTone.teal
+        : icon === "cashAccount" || icon === "income"
+          ? iconTone.mint
+          : icon === "allocation"
+            ? iconTone.rose
+            : icon === "gold" || icon === "calendar"
+              ? iconTone.amber
+              : iconTone.peach;
   const content = (
     <>
       {icon && (
-        <View style={styles.icon}>
-          <Icon name={icon} size={20} tint={color.action} />
+        <View style={[styles.icon, { backgroundColor: tone.surface }]}>
+          <Icon name={icon} size={21} tint={tone.ink} />
         </View>
       )}
       <View style={[ui.grow, styles.details]}>
@@ -148,11 +160,13 @@ export function formatTemporal(text: string, kind: Temporal) {
 export function IdrInput({
   value,
   onChangeText,
+  onRejectedChange,
   maxDigits = MAX_IDR_DIGITS,
   ...props
 }: Omit<TextInputProps, "maxLength" | "value" | "onChangeText"> & {
   value: string;
   onChangeText: (digits: string) => void;
+  onRejectedChange?: (invalid: boolean) => void;
   maxDigits?: number;
 }) {
   const { t } = useDemo();
@@ -180,6 +194,7 @@ export function IdrInput({
           selection.current = { start: result.cursor, end: result.cursor };
           setCursor(result.cursor < result.formatted.length ? result.cursor : undefined);
           setRejected(!!result.rejected);
+          onRejectedChange?.(!!result.rejected);
           if (!result.rejected) onChangeText(result.digits);
         }}
       />
@@ -197,6 +212,7 @@ export function Field({
   value,
   set,
   numeric = false,
+  onRejectedChange,
   formatIdr = false,
   grouped = false,
   temporal,
@@ -208,6 +224,7 @@ export function Field({
   value: string;
   set: (s: string) => void;
   numeric?: boolean;
+  onRejectedChange?: (invalid: boolean) => void;
   formatIdr?: boolean;
   grouped?: boolean;
   temporal?: Temporal;
@@ -223,6 +240,7 @@ export function Field({
           accessibilityLabel={label}
           value={value}
           onChangeText={set}
+          onRejectedChange={onRejectedChange}
           maxDigits={maxLength}
           style={styles.input}
         />
@@ -230,7 +248,9 @@ export function Field({
         <TextInput
           accessibilityLabel={label}
           value={value}
-          onChangeText={(v) => set(temporal ? formatTemporal(v, temporal) : numeric ? v.replace(/\D/g, "") : v)}
+          onChangeText={(v) =>
+            set(temporal ? formatTemporal(v, temporal) : numeric ? v.replace(/\D/g, "") : v)
+          }
           style={styles.input}
           maxLength={maxLength ?? (temporal ? 10 : numeric ? 15 : 60)}
           multiline={multiline}
@@ -244,14 +264,19 @@ export function Field({
 }
 export const styles = StyleSheet.create({
   addIcon: { ...ui.center, width: 34, height: 34, borderRadius: 17, backgroundColor: color.action },
-  line: { ...ui.row, minHeight: 48, paddingVertical: 5 },
+  line: { ...ui.row, minHeight: 48, gap: space.md, paddingVertical: space.xs },
   details: { ...ui.row, flexWrap: "wrap", rowGap: 3 },
   value: { fontSize: 14, maxWidth: "100%", marginLeft: "auto", textAlign: "right" },
-  stack: { gap: 5 },
-  icon: { ...ui.center, width: 33, height: 33, borderRadius: 17, backgroundColor: color.sand },
+  stack: { gap: space.sm },
+  icon: { ...ui.center, width: 40, height: 40, borderRadius: 14 },
   warn: { color: color.negative },
   light: { color: color.cream },
-  primary: { backgroundColor: color.coffee, padding: 12 },
+  primary: {
+    backgroundColor: color.coffee,
+    padding: space.md,
+    borderRadius: radius.sheet - space.sm,
+    minHeight: 52,
+  },
   action: { backgroundColor: color.sand, padding: 10 },
   wrap: { ...ui.row, flexWrap: "wrap", gap: 6 },
   option: { flexGrow: 1, maxWidth: "100%", padding: 10, backgroundColor: color.sand },

@@ -1,10 +1,13 @@
+import { budgetParent, customKey } from "../../../shared/finance";
+import { useRestoredState } from "../ui/resume";
 import { portfolioEnabled } from "../data/portfolio";
 import { useState, useMemo } from "react";
 import { alertFacts } from "../data/alerts";
 import { budgetCategories, type Currency } from "../../../shared/finance";
 import { Linking, Switch, Text, View } from "react-native";
-import type { Rule } from "../../../shared/finance/recurrence";
+import { validateRule, type Rule } from "../../../shared/finance/recurrence";
 import {
+  inactivityDefaults,
   defaultJumatBerkah,
   inspect,
   topics,
@@ -17,11 +20,71 @@ import { useAccess } from "../ui/access";
 import { useDemo } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
 import { Button, Card } from "../ui/components";
-import { color, ui } from "../ui/theme";
+import { Icon, type SymbolName } from "../ui/Art";
+import { keysFor } from "./CustomCategory";
+import { color, iconTone, ui } from "../ui/theme";
 import { displayDate, formatMoney, locale } from "../ui/copy";
 import { Action, Choice, Field, Line, type Totals } from "./WalletParts";
 import { activityTarget } from "./Activity";
 
+function Heading({
+  name,
+  title,
+  tone,
+}: {
+  name: SymbolName;
+  title: string;
+  tone: keyof typeof iconTone;
+}) {
+  return (
+    <View style={[ui.row, { gap: 12 }]}>
+      <View
+        style={[
+          ui.center,
+          { width: 36, height: 36, borderRadius: 13, backgroundColor: iconTone[tone].surface },
+        ]}
+      >
+        <Icon name={name} size={19} tint={iconTone[tone].ink} />
+      </View>
+      <Text style={[ui.heading, ui.grow]}>{title}</Text>
+    </View>
+  );
+}
+function ToggleRow({
+  label,
+  hint,
+  on,
+  change,
+}: {
+  label: string;
+  hint?: string;
+  on: boolean;
+  change: (v: boolean) => void;
+}) {
+  return (
+    <View style={ui.row}>
+      <Button
+        accessible={false}
+        style={[ui.grow, { alignItems: "flex-start" }]}
+        onPress={() => change(!on)}
+      >
+        <Text style={ui.label}>{label}</Text>
+        {!!hint && <Text style={[ui.body, { fontSize: 12 }]}>{hint}</Text>}
+      </Button>
+      <Switch
+        accessibilityRole="switch"
+        accessibilityLabel={label}
+        accessibilityHint={hint}
+        accessibilityState={{ checked: on }}
+        value={on}
+        onValueChange={change}
+        style={{ minHeight: 48, minWidth: 48 }}
+        thumbColor={color.paper}
+        trackColor={{ true: color.positive, false: color.muted }}
+      />
+    </View>
+  );
+}
 const frequency = { daily: "everyDay", weekly: "everyWeek", monthly: "everyMonth" } as const;
 function clock(time: number, language: "en" | "id") {
   return (
@@ -35,23 +98,24 @@ function clock(time: number, language: "en" | "id") {
     }).format(new Date(time)) + " WIB"
   );
 }
-export function Reminders({ totals }: { totals: Totals }) {
-  const { t, show, language } = useDemo();
-  const { routine, delivery, enableDelivery, profile } = useAccess();
-  const [tab, setTab] = useState("scheduleList");
-  const [edit, setEdit] = useState<"new" | Schedule>();
-  const [error, setError] = useState(false);
-  const {
-    schedules,
-    checked,
-    enabled,
-    jumatBerkah = defaultJumatBerkah,
-  } = totals.activity.reminders;
+export function JumatSettings({
+  totals,
+  setError,
+}: {
+  totals: Totals;
+  setError: (value: boolean) => void;
+}) {
+  const { t } = useDemo();
+  const { routine, delivery, enableDelivery, profile, sync } = useAccess();
+  const { enabled, jumatBerkah = defaultJumatBerkah } = totals.activity.reminders;
   const [jumatTime, setJumatTime] = useState(jumatBerkah.time);
   const [jumatNotice, setJumatNotice] = useState<"saved" | "error" | null>(null);
-  const active = schedules.filter((s) => !s.cancelled);
+
+  const idle = totals.activity.reminders.inactivity ?? inactivityDefaults;
   const alertsActive =
-    enabled.some((k) => portfolioEnabled() || k !== "targetAlerts") || jumatBerkah.enabled;
+    (profile !== "demo" && (idle.recording || (idle.syncing && sync?.view().enabled))) ||
+    enabled.some((k) => portfolioEnabled() || k !== "targetAlerts") ||
+    jumatBerkah.enabled;
   function saveJumat(nextEnabled: boolean, nextTime: string) {
     // Switching off must work even when the time field is only partially edited.
     const trimmed = nextEnabled ? nextTime.trim() : jumatBerkah.time;
@@ -68,6 +132,90 @@ export function Reminders({ totals }: { totals: Totals }) {
       setJumatNotice("error");
     }
   }
+
+  return (
+    <>
+      <Card compact>
+        <View accessibilityLiveRegion="polite">
+          <Heading
+            name="bell"
+            title={t[delivery]}
+            tone={delivery === "alertsReady" ? "mint" : "amber"}
+          />
+        </View>
+        <Text style={ui.body}>{t.privateAlerts}</Text>
+        {alertsActive && delivery === "permissionNeeded" && (
+          <Action title={t.allowLocal} primary run={enableDelivery} />
+        )}
+        {alertsActive && delivery === "alertsDenied" && (
+          <Action
+            title={t.alertSettings}
+            run={() => {
+              void Linking.openSettings().catch(() => setError(true));
+            }}
+          />
+        )}
+      </Card>
+      <Card compact>
+        <ToggleRow
+          label={t.jumatBerkah}
+          hint={t.jumatBerkahHint}
+          on={jumatBerkah.enabled}
+          change={(value) => saveJumat(value, jumatTime)}
+        />
+        {jumatBerkah.enabled && (
+          <>
+            <Choice
+              label={t.jumatBerkahTime}
+              value={jumatTime}
+              options={["07:00", "09:00", "11:00", "13:00"].map((v) => [v, v + " WIB"])}
+              select={(v) => saveJumat(true, v)}
+            />
+            <Field
+              temporal="time"
+              label={t.jumatBerkahTimeHint}
+              value={jumatTime}
+              maxLength={5}
+              set={(v) => {
+                setJumatTime(v);
+                setJumatNotice(null);
+              }}
+            />
+            <Action title={t.jumatBerkahSave} run={() => saveJumat(true, jumatTime)} />
+            {jumatNotice === "saved" && (
+              <Text accessibilityLiveRegion="polite" style={ui.body}>
+                {t.jumatBerkahSaved}
+              </Text>
+            )}
+            {jumatNotice === "error" && (
+              <Text accessibilityRole="alert" style={{ ...ui.body, color: color.negative }}>
+                {t.jumatBerkahError}
+              </Text>
+            )}
+          </>
+        )}
+      </Card>
+    </>
+  );
+}
+export function Reminders({ totals }: { totals: Totals }) {
+  const { t, show, language } = useDemo();
+  const { routine, profile } = useAccess();
+  const [tab, setTab] = useRestoredState("Reminders.tab", "scheduleList");
+  const [editing, setEdit] = useRestoredState<"new" | { id: string; version: number } | null>(
+    "Reminders.editor",
+    null,
+  );
+  const [error, setError] = useState(false);
+  const { schedules, checked, enabled } = totals.activity.reminders;
+  const active = schedules.filter((s) => !s.cancelled);
+
+  const edit =
+    editing === "new"
+      ? "new"
+      : active.find((s) => s.rule.id === editing?.id && s.version === editing.version);
+  const stopped = schedules.filter((s) => s.cancelled);
+  const [showStopped, toggleStopped] = useState(false);
   function apply(command: RoutineAction) {
     try {
       routine(command);
@@ -81,11 +229,11 @@ export function Reminders({ totals }: { totals: Totals }) {
       <Editor
         totals={totals}
         schedule={edit === "new" ? undefined : edit}
-        close={() => setEdit(undefined)}
+        close={() => setEdit(null)}
       />
     );
   return (
-    <Sheet full title={t.reminders} onBack={() => show("profile")}>
+    <Sheet inline full title={t.reminders} onBack={() => show("profile")}>
       <Choice
         value={tab}
         options={[
@@ -101,114 +249,61 @@ export function Reminders({ totals }: { totals: Totals }) {
       )}
       {tab === "notifications" ? (
         <>
-          <Card compact>
-            <Text style={ui.heading} accessibilityLiveRegion="polite">
-              {t[delivery]}
-            </Text>
-            <Text style={ui.body}>{t.privateAlerts}</Text>
-            {alertsActive && delivery === "permissionNeeded" && (
-              <Action title={t.allowLocal} primary run={enableDelivery} />
-            )}
-            {alertsActive && delivery === "alertsDenied" && (
-              <Action
-                title={t.alertSettings}
-                run={() => {
-                  void Linking.openSettings().catch(() => setError(true));
-                }}
+          <JumatSettings totals={totals} setError={setError} />
+          {profile !== "demo" && (
+            <Card compact>
+              <Heading name="calendar" tone="amber" title={t.idleTitle} />
+              <Text style={ui.body}>{t.idleHint}</Text>
+              {(["recording", "syncing"] as const).map((key) => (
+                <ToggleRow
+                  key={key}
+                  label={t[key]}
+                  hint={key === "syncing" ? t.idleSyncHint : undefined}
+                  on={(totals.activity.reminders.inactivity ?? inactivityDefaults)[key]}
+                  change={(value) => apply({ action: "inactivity", key, enabled: value })}
+                />
+              ))}
+            </Card>
+          )}
+          {[false, true].map((recap) => (
+            <Card compact key={String(recap)}>
+              <Heading
+                name={recap ? "calendar" : "wallet"}
+                tone={recap ? "blue" : "mint"}
+                title={recap ? t.recapGroup : t.alertGroup}
               />
-            )}
-          </Card>
-          <Card compact>
-            <View style={ui.row}>
-              <Button
-                accessible={false}
-                style={[ui.grow, { alignItems: "flex-start" }]}
-                onPress={() => saveJumat(!jumatBerkah.enabled, jumatTime)}
-              >
-                <Text style={ui.heading}>{t.jumatBerkah}</Text>
-                <Text style={ui.body}>{t.jumatBerkahHint}</Text>
-              </Button>
-              <View style={{ minWidth: 48, minHeight: 48, ...ui.center }}>
-                <Switch
-                  accessibilityLabel={t.jumatBerkah}
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: jumatBerkah.enabled }}
-                  value={jumatBerkah.enabled}
-                  onValueChange={(value) => saveJumat(value, jumatTime)}
-                  thumbColor={color.paper}
-                  trackColor={{ true: color.positive, false: color.muted }}
-                />
-              </View>
-            </View>
-            {jumatBerkah.enabled && (
-              <>
-                <Choice
-                  label={t.jumatBerkahTime}
-                  value={jumatTime}
-                  options={["07:00", "09:00", "11:00", "13:00"].map((v) => [v, v + " WIB"])}
-                  select={(v) => saveJumat(true, v)}
-                />
-                <Field
-                  temporal="time"
-                  label={t.jumatBerkahTimeHint}
-                  value={jumatTime}
-                  maxLength={5}
-                  set={(v) => {
-                    setJumatTime(v);
-                    setJumatNotice(null);
-                  }}
-                />
-                <Action title={t.jumatBerkahSave} run={() => saveJumat(true, jumatTime)} />
-                {jumatNotice === "saved" && (
-                  <Text accessibilityLiveRegion="polite" style={ui.body}>
-                    {t.jumatBerkahSaved}
-                  </Text>
-                )}
-                {jumatNotice === "error" && (
-                  <Text accessibilityRole="alert" style={{ ...ui.body, color: color.negative }}>
-                    {t.jumatBerkahError}
-                  </Text>
-                )}
-              </>
-            )}
-          </Card>
-          <View>
-            {topics
-              .filter((k) => portfolioEnabled() || k !== "targetAlerts")
-              .map((topic) => {
-                const on = enabled.includes(topic);
-                const change = (value: boolean) =>
-                  apply({ action: "toggle", topic, enabled: value });
-                return (
-                  <View style={ui.row} key={topic}>
-                    <Button
-                      accessible={false}
-                      style={[ui.grow, { alignItems: "flex-start" }]}
-                      onPress={() => change(!on)}
-                    >
-                      <Text style={ui.label}>{t[topic]}</Text>
-                    </Button>
-                    <View style={{ minWidth: 48, minHeight: 48, ...ui.center }}>
-                      <Switch
-                        accessibilityLabel={t[topic]}
-                        accessibilityRole="switch"
-                        accessibilityState={{ checked: on }}
-                        value={on}
-                        onValueChange={change}
-                        thumbColor={color.paper}
-                        trackColor={{ true: color.positive, false: color.muted }}
-                      />
-                    </View>
-                  </View>
-                );
-              })}
-          </View>
+              {topics
+                .filter(
+                  (k) =>
+                    k.endsWith("Recap") === recap && (portfolioEnabled() || k !== "targetAlerts"),
+                )
+                .map((topic) => (
+                  <ToggleRow
+                    key={topic}
+                    label={t[topic]}
+                    on={enabled.includes(topic)}
+                    change={(value) => apply({ action: "toggle", topic, enabled: value })}
+                  />
+                ))}
+            </Card>
+          ))}
           <Text style={ui.body}>{t.alertTiming}</Text>
         </>
       ) : (
         <>
-          <View style={{ gap: 8 }}>
-            <Action title={t.addSchedule} run={() => setEdit("new")} primary />
+          <Card>
+            <Heading
+              name="calendar"
+              tone="peach"
+              title={active.length ? t.activeSchedules + " · " + active.length : t.emptyRules}
+            />
+            <Button
+              onPress={() => setEdit("new")}
+              style={[ui.row, { backgroundColor: color.coffee, borderRadius: 16, padding: 14 }]}
+            >
+              <Icon name="plus" tint={color.cream} size={20} />
+              <Text style={[ui.label, { color: color.cream }]}>{t.addSchedule}</Text>
+            </Button>
             <Text style={ui.body}>{t.scheduleHelp}</Text>
             <Line
               icon="calendar"
@@ -216,8 +311,7 @@ export function Reminders({ totals }: { totals: Totals }) {
               hint={checked ? t.checked + " · " + clock(checked, language) : undefined}
               onPress={() => apply({ action: "check" })}
             />
-          </View>
-          {!active.length && <Text style={ui.body}>{t.emptyRules}</Text>}
+          </Card>
           {enabled.some(
             (key) => key !== "subscriptionAlerts" && (portfolioEnabled() || key !== "targetAlerts"),
           ) && (
@@ -233,15 +327,28 @@ export function Reminders({ totals }: { totals: Totals }) {
                 key={s.rule.id + "-" + s.version}
                 schedule={s}
                 totals={totals}
-                edit={() => setEdit(s)}
+                edit={() => setEdit({ id: s.rule.id, version: s.version })}
                 apply={apply}
               />
             ))}
-          {schedules
-            .filter((s) => s.cancelled)
-            .map((s) => (
-              <Line key={s.rule.id} label={s.rule.name} hint={t.stopped} />
-            ))}
+          {!!stopped.length && (
+            <Card compact>
+              <Button
+                accessibilityState={{ expanded: showStopped }}
+                style={ui.row}
+                onPress={() => toggleStopped(!showStopped)}
+              >
+                <Text style={[ui.label, ui.grow]}>
+                  {t.stopped} · {stopped.length}
+                </Text>
+                <View style={{ transform: [{ rotate: showStopped ? "90deg" : "0deg" }] }}>
+                  <Icon name="next" tint={color.muted} />
+                </View>
+              </Button>
+              {showStopped &&
+                stopped.map((s) => <Line key={s.rule.id} label={s.rule.name} hint={t.stopped} />)}
+            </Card>
+          )}
         </>
       )}
       {profile === "demo" && <Text style={ui.body}>{t.demoTiming}</Text>}
@@ -298,7 +405,7 @@ function Review({ totals, currency }: { totals: Totals; currency: Currency }) {
       {limits.map(([id]) => (
         <Line
           key={id}
-          label={t[budgetCategories.find((k) => k === id) ?? "other"]}
+          label={t[customKey(id) ? id : (budgetCategories.find((k) => k === id) ?? "other")]}
           hint={t.budgetAlerts}
           onPress={() => show({ wallet: "budgets", currency })}
         />
@@ -339,6 +446,7 @@ function RuleCard({
   return (
     <Card>
       <Line
+        icon={r.kind === "income" ? "income" : "wallet"}
         label={r.name}
         hint={[
           t[r.kind],
@@ -348,7 +456,17 @@ function RuleCard({
         ].join(" · ")}
         value={formatMoney(r.amount, r.currency, language)}
       />
-      <Text style={ui.label}>
+      <Text
+        style={[
+          ui.label,
+          {
+            padding: 12,
+            borderRadius: 12,
+            backgroundColor: due ? iconTone.amber.surface : iconTone.blue.surface,
+            color: due ? iconTone.amber.ink : iconTone.blue.ink,
+          },
+        ]}
+      >
         {t[review.state]} ·{" "}
         {s.until && review.state === "snoozed"
           ? clock(s.until, language)
@@ -413,7 +531,7 @@ function Editor({
   const { t, language, currency } = useDemo();
   const { routine, newId } = useAccess();
   const { book } = totals.activity;
-  const [draft, set] = useState<Rule>(
+  const [initial] = useState<Rule>(
     () =>
       schedule?.rule ?? {
         id: newId(),
@@ -428,7 +546,26 @@ function Editor({
         mode: "confirm",
       },
   );
-  const [amount, setAmount] = useState(draft.amount ? String(draft.amount) : "");
+  const key = "Reminders." + (schedule ? schedule.rule.id + "." + schedule.version : "new");
+  const [draft, set] = useRestoredState<Rule>(key + ".draft", initial);
+  const [amount, setAmount] = useRestoredState(
+    key + ".amount",
+    draft.amount ? String(draft.amount) : "",
+  );
+  const custom = totals.settings.custom;
+  const choices = [
+    ...categories[draft.kind].filter((k) => !totals.settings.labels[k]?.archived),
+    ...keysFor(custom, draft.kind),
+  ];
+  const categoryOptions = choices.flatMap((k) => [
+    k,
+    ...(draft.kind === "expense" ? keysFor(custom, "expense", k) : []),
+  ]);
+  if (
+    !categoryOptions.some((k) => k === draft.category) &&
+    schedule?.rule.category === draft.category
+  )
+    categoryOptions.push(draft.category as (typeof categoryOptions)[number]);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState(false);
   const active = book.accounts.filter(
@@ -441,15 +578,18 @@ function Editor({
     setConfirm(false);
   }
   function save() {
-    if (draft.mode === "auto" && !confirm) {
-      setConfirm(true);
-      return;
-    }
     try {
+      const rule = { ...draft, name: draft.name.trim(), amount: Number(amount), account };
+      validateRule(book, rule);
+      if (!categoryOptions.some((k) => k === rule.category)) throw Error("Invalid category");
+      if (draft.mode === "auto" && !confirm) {
+        setConfirm(true);
+        return;
+      }
       routine({
         action: "save",
         version: schedule?.version,
-        rule: { ...draft, name: draft.name.trim(), amount: Number(amount), account },
+        rule,
       });
       close();
     } catch {
@@ -458,86 +598,109 @@ function Editor({
     }
   }
   return (
-    <Sheet full title={schedule ? t.editRule : t.addSchedule} onBack={close}>
-      <Field label={t.ruleName} value={draft.name} set={(name) => update({ name })} />
-      <Choice
-        options={[
-          ["expense", t.expense],
-          ["income", t.income],
-        ]}
-        value={draft.kind}
-        select={(kind) => update({ kind: kind as Rule["kind"], category: "other" })}
-      />
-      <Choice
-        label={t.currencyView}
-        options={[
-          ["IDR", "IDR"],
-          ["USD", "USD"],
-        ]}
-        value={draft.currency}
-        select={(value) => {
-          if (value !== draft.currency) {
-            update({ currency: value as Rule["currency"], account: "" });
-            setAmount("");
-          }
-        }}
-      />
-      <Field
-        numeric={draft.currency === "USD"}
-        formatIdr={draft.currency === "IDR"}
-        label={t.amount + " · " + (draft.currency === "USD" ? "USD ¢" : "IDR")}
-        value={amount}
-        set={(value) => {
-          setAmount(value);
-          update({});
-        }}
-      />
-      {!!amount && (
-        <Text style={ui.amount}>{formatMoney(Number(amount), draft.currency, language)}</Text>
-      )}
-      {active.length ? (
+    <Sheet inline full title={schedule ? t.editRule : t.addSchedule} onBack={close}>
+      <Card>
+        <Heading name="wallet" title={t.scheduleDetails} tone="teal" />
+        <Field label={t.ruleName} value={draft.name} set={(name) => update({ name })} />
         <Choice
-          label={t.account}
-          options={active.map((a) => [a.id, a.name])}
-          value={account}
-          select={(v) => update({ account: v })}
+          options={[
+            ["expense", t.expense],
+            ["income", t.income],
+          ]}
+          value={draft.kind}
+          select={(kind) => update({ kind: kind as Rule["kind"], category: "other" })}
         />
-      ) : (
-        <Text style={ui.body}>{t.noAccounts}</Text>
-      )}
-      <Choice
-        label={t.category}
-        options={categories[draft.kind].map((c) => [c, t[c]])}
-        value={draft.category}
-        select={(category) => update({ category })}
-      />
-      <Field
-        temporal="date"
-        label={t.firstDate}
-        value={draft.first}
-        set={(first) => update({ first })}
-        maxLength={10}
-      />
-      <Choice
-        label={t.frequency}
-        options={Object.entries(frequency).map(([k, v]) => [k, t[v]])}
-        value={draft.frequency}
-        select={(v) => update({ frequency: v as Rule["frequency"] })}
-      />
-      <Text style={ui.body}>{t.dateHelp}</Text>
-      <Choice
-        label={t.mode}
-        options={[
-          ["confirm", t.confirmMode],
-          ["auto", t.autoMode],
-        ]}
-        value={draft.mode}
-        select={(v) => update({ mode: v as Rule["mode"] })}
-      />
-      <Text style={ui.body}>{draft.mode === "auto" ? t.autoHelp : t.confirmHelp}</Text>
+        <Choice
+          label={t.currencyView}
+          options={[
+            ["IDR", "IDR"],
+            ["USD", "USD"],
+          ]}
+          value={draft.currency}
+          select={(value) => {
+            if (value !== draft.currency) {
+              update({ currency: value as Rule["currency"], account: "" });
+              setAmount("");
+            }
+          }}
+        />
+        <Field
+          numeric={draft.currency === "USD"}
+          formatIdr={draft.currency === "IDR"}
+          label={t.amount + " · " + (draft.currency === "USD" ? "USD ¢" : "IDR")}
+          value={amount}
+          set={(value) => {
+            setAmount(value);
+            update({});
+          }}
+        />
+        {!!amount && (
+          <Text style={ui.amount}>{formatMoney(Number(amount), draft.currency, language)}</Text>
+        )}
+      </Card>
+      <Card>
+        {active.length ? (
+          <Choice
+            label={t.account}
+            options={active.map((a) => [a.id, a.name])}
+            value={account}
+            select={(v) => update({ account: v })}
+          />
+        ) : (
+          <Text style={ui.body}>{t.noAccounts}</Text>
+        )}
+        <Choice
+          label={t.category}
+          options={categoryOptions.map((c) => {
+            const parent = customKey(c) ? budgetParent(c) : undefined;
+            return [
+              c,
+              parent && parent !== c ? t[parent as keyof typeof t] + " › " + t[c] : t[c] || c,
+            ];
+          })}
+          value={draft.category}
+          select={(category) => update({ category })}
+        />
+      </Card>
+      <Card>
+        <Heading name="calendar" title={t.scheduleTime} tone="blue" />
+        <Field
+          temporal="date"
+          label={t.firstDate}
+          value={draft.first}
+          set={(first) => update({ first })}
+          maxLength={10}
+        />
+        <Choice
+          label={t.frequency}
+          options={Object.entries(frequency).map(([k, v]) => [k, t[v]])}
+          value={draft.frequency}
+          select={(v) => update({ frequency: v as Rule["frequency"] })}
+        />
+        <Text style={ui.body}>{t.dateHelp}</Text>
+      </Card>
+      <Card>
+        <Choice
+          label={t.mode}
+          options={[
+            ["confirm", t.confirmMode],
+            ["auto", t.autoMode],
+          ]}
+          value={draft.mode}
+          select={(v) => update({ mode: v as Rule["mode"] })}
+        />
+        <Text style={ui.body}>{draft.mode === "auto" ? t.autoHelp : t.confirmHelp}</Text>
+      </Card>
       {confirm && (
-        <Text style={ui.label}>
-          {draft.name} · {draft.first} · {formatMoney(Number(amount), draft.currency, language)}
+        <Text
+          style={[
+            ui.label,
+            { backgroundColor: iconTone.amber.surface, borderRadius: 14, padding: 14 },
+          ]}
+        >
+          {draft.name} · {active.find((a) => a.id === account)?.name} ·{" "}
+          {displayDate(draft.first, language)} · {t[frequency[draft.frequency]]} ·{" "}
+          {formatMoney(Number(amount), draft.currency, language)}
         </Text>
       )}
       {error && (

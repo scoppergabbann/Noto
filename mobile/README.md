@@ -2,7 +2,7 @@
 
 Phase 15 menambahkan pemindaian struk, widget dan pintasan Quick Add. Gunakan data fiktif dan PIN uji khusus. SQLite di Expo Go tetap tanpa enkripsi. Build development native mewajibkan SQLCipher dan memakai database terpisah. Aplikasi tidak terhubung ke akun nyata.
 
-Ketuk + untuk pengeluaran atau tahan untuk memilih jenis. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi, saham, emas fisik dan pembayaran utang tersedia. Ketuk avatar N untuk mengganti bahasa dan mata uang input. Setelah unlock, pilihan disimpan per profil. Masukkan USD dalam sen pada formulir rekening biasa, atau dalam dolar pada formulir Saham dan penambahan broker dari Saham. Saldo Beranda hanya menjumlahkan rekening IDR.
+Ketuk atau tahan **+** untuk memilih jenis transaksi. Setelah membuka saldo dalam IDR, pilih **Investasi → Saham** atau **Investasi → Emas**. Saat terkunci hanya pemasukan dan pengeluaran yang bisa disimpan. Setelah membuka dengan PIN, transfer, alokasi, saham, emas fisik dan pembayaran utang tersedia. Ketuk avatar N untuk mengganti bahasa dan mata uang input. Setelah unlock, pilihan disimpan per profil. Masukkan USD dalam sen pada formulir rekening biasa, atau dalam dolar pada formulir Saham dan penambahan broker dari Saham. Saldo Beranda hanya menjumlahkan rekening IDR.
 
 ## APK internal offline · Phase 16
 
@@ -58,7 +58,7 @@ adb devices
 npm.cmd run android
 ```
 
-- Buka profil dengan PIN → **+ → Pindai struk**. Gunakan foto uji atau pilih satu gambar lokal. Kamera hanya meminta izin saat dipilih. Galeri memakai pemilih dokumen sistem tanpa izin seluruh koleksi. Masukkan PIN saat kembali. Jika akses ditolak atau gambar tidak terbaca, pilih **Isi manual**.
+- Buka profil dengan PIN → **+ → Pindai struk**. Gunakan foto uji atau pilih satu gambar lokal. Kamera hanya meminta izin saat dipilih. Galeri memakai pemilih dokumen sistem tanpa izin seluruh koleksi. Saat kembali, masukkan PIN jika sesi 15 menit sudah berakhir. Jika akses ditolak atau gambar tidak terbaca, pilih **Isi manual**.
 - Untuk gambar uji gunakan nama toko pada baris pertama, tanggal ISO seperti `2027-01-18` dan baris `Total Rp 28.000`. Periksa hasil OCR. Untuk tanggal atau total yang meragukan, isikan bagian yang kosong. USD memakai satuan dolar dan maksimal dua desimal pada layar struk.
 - Tahan ikon Noto Demo untuk memilih **Pengeluaran** atau **Pemasukan**. Tahan area kosong layar utama → Widget → Noto untuk memasang widget. Bahasa pintasan mengikuti perangkat. Keduanya membuka formulir kosong tanpa saldo. Setelah keluar dari profil, keduanya kembali ke layar awal.
 - Modul lokal `modules/noto-tools` memakai CameraX dan model Latin ML Kit yang dibundel hanya pada varian debug. Perubahan Kotlin atau XML memerlukan build ulang. Data Expo Go dan build native terpisah. Hanya gunakan data sintetis.
@@ -151,10 +151,10 @@ RDN masuk kas satu kali. Nilai manual **Aset lain** masuk kekayaan bersih dan ti
 ## Mencoba Aktivitas dan Quick Add di Phase 06
 
 1. Untuk mencocokkan angka uji, gunakan profil **Guided Setup** baru dengan saldo awal Rp10.000.000. Jika profil sudah ada, gunakan saldo saat ini sebagai patokan. Pertahankan data yang sudah ada.
-2. Dari Beranda ketuk **+**, pilih **Kopi**, masukkan 28 dan 000. Tambahkan nama kedai lalu simpan. Saldo menjadi Rp9.972.000. Ketuk transaksi di **Aktivitas → Daftar**, pilih **Edit transaksi**, kosongkan nominal dengan tanda × di kolom nominal, lalu isi 30 dan 000. Simpan perubahan. Periksa Rp9.970.000 di Beranda dan transaksi Rp30.000 pada tanggal yang sama di **Kalender**.
+2. Dari Beranda ketuk **+ → Pengeluaran**, pilih **Kopi**, masukkan 28 dan 000. Tambahkan nama kedai lalu simpan. Saldo menjadi Rp9.972.000. Ketuk transaksi di **Aktivitas → Daftar**, pilih **Edit transaksi**, kosongkan nominal dengan tanda × di kolom nominal, lalu isi 30 dan 000. Simpan perubahan. Periksa Rp9.970.000 di Beranda dan transaksi Rp30.000 pada tanggal yang sama di **Kalender**.
 3. Pada struk pilih **… → Hapus transaksi** lalu konfirmasi. Saldo kembali Rp10.000.000. Ketuk **Urungkan** sebelum menutup panel untuk mengembalikan transaksi dan saldo Rp9.970.000. Buka kembali aplikasi, masukkan PIN dan periksa Beranda, kedua tampilan Aktivitas dan riwayat perubahan pada struk.
 4. Coba pencarian nama kedai, catatan atau tag. Pencarian di Daftar mencakup semua bulan. Kalender mengikuti bulan yang dipilih. Filter jenis, rekening dan mata uang menyaring daftar. Ringkasan atas tetap menunjukkan total bulan dan mata uang yang dipilih.
-5. Pada struk, menu **…** juga bisa membuat draf duplikat atau menyimpan template. Setelah ada template, ketuk ikon bintang di samping jenis transaksi saat membuka **+**. Draf baru perlu disimpan tersendiri. Kunci aplikasi untuk memastikan template dan saran riwayat tersembunyi.
+5. Pada struk, menu **…** juga bisa membuat draf duplikat atau menyimpan template. Setelah ada template, ketuk ikon bintang di samping jenis transaksi saat membuka **+ → Pengeluaran**. Draf baru perlu disimpan tersendiri. Kunci aplikasi untuk memastikan template dan saran riwayat tersembunyi.
 6. Di **Detail lainnya**, coba favorit, tanggal, waktu, tag dan pembagian pengeluaran. Misalnya dari Rp50.000, isi Rp10.000 untuk Kopi, Rp20.000 untuk Makan dan Rp20.000 untuk Dana talangan. Catat penggantian lewat struk asal. Piutang berkurang tanpa menambah pemasukan. Pengembalian dana belanja sementara hanya untuk kategori dan bulan asal. Aturan lintas bulan serta cicilan belum diputuskan.
 7. Untuk transfer, buka **Explore Demo** dengan PIN lalu pilih dua rekening IDR berbeda. Hanya biaya yang mengurangi total kas. Guided Setup dan Start Fresh baru memiliki satu rekening. Kalkulator menghitung sesuai urutan tombol. Perkalian dan pembagian memakai bilangan bulat, hasil setengah unit dibulatkan naik ke rupiah atau sen terdekat.
 

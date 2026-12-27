@@ -4,11 +4,11 @@ import { ActivityRow } from "./Activity";
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Icon } from "../ui/Art";
-import { Button, Card, Page, ProtectedAmount } from "../ui/components";
+import { StatusRow, Button, Card, Page, ProtectedAmount } from "../ui/components";
 import { displayDate, locale, formatMoney } from "../ui/copy";
 import { useDemo } from "../ui/session";
 import { useAccess } from "../ui/access";
-import { color, font, shadow, ui } from "../ui/theme";
+import { color, font, iconTone, radius, shadow, space, ui } from "../ui/theme";
 import { BalanceDeck } from "./BalanceDeck";
 
 function Budget() {
@@ -24,7 +24,7 @@ function Budget() {
       timeZone: "Asia/Jakarta",
     }).format(new Date(totals.day));
   return (
-    <Card compact>
+    <Card>
       <View style={styles.between}>
         {totals ? (
           <Button
@@ -46,16 +46,17 @@ function Budget() {
           <ProtectedAmount />
         </View>
       ) : !budget ? (
-        <Text style={ui.body}>{t.noBudget}</Text>
+        <StatusRow icon="wallet" text={t.noBudget} />
       ) : (
         <>
           <View style={styles.between}>
             <View style={styles.figures}>
               <ProtectedAmount visible minor={budget.used} />
-              <Text style={styles.meta}>/ {formatMoney(budget.limit, "IDR", language)}</Text>
             </View>
             {pct !== null && (
-              <Text style={[ui.label, budget.used > budget.limit && styles.out]}>{pct}%</Text>
+              <Text style={[ui.label, budget.used > budget.limit && styles.out]}>
+                {pct}% {t.used}
+              </Text>
             )}
           </View>
           {pct !== null && (
@@ -70,12 +71,17 @@ function Budget() {
                 style={[
                   styles.bar,
                   { width: `${Math.min(100, Math.max(0, pct))}%` },
+                  pct >= 80 && styles.warning,
                   budget.used > budget.limit && styles.excess,
                 ]}
               />
             </View>
           )}
-          {budget.used > budget.limit && <Text style={[ui.label, styles.out]}>{t.overBudget}</Text>}
+          <Text style={[styles.meta, budget.used > budget.limit && styles.out]}>
+            {budget.used > budget.limit ? t.overBudget : t.left}{" "}
+            {formatMoney(Math.abs(budget.limit - budget.used), "IDR", language)} /{" "}
+            {formatMoney(budget.limit, "IDR", language)}
+          </Text>
         </>
       )}
     </Card>
@@ -105,7 +111,7 @@ function Bills() {
   const content = (
     <>
       <View style={styles.billIcon}>
-        <Icon name="payment" tint={color.action} size={20} />
+        <Icon name="payment" tint={iconTone.amber.ink} size={20} />
       </View>
       <View style={[ui.row, ui.grow, styles.wrap]}>
         <View style={styles.billTitle}>
@@ -122,7 +128,7 @@ function Bills() {
     </>
   );
   return (
-    <Card compact>
+    <Card>
       {item ? (
         <Button
           style={ui.row}
@@ -142,7 +148,7 @@ function Activity() {
   const { totals } = useAccess();
   const router = useRouter();
   return (
-    <Card compact>
+    <Card>
       <View style={styles.between}>
         <Text style={ui.heading}>{t.history}</Text>
         {totals && (
@@ -159,7 +165,7 @@ function Activity() {
       ) : totals.recent.length ? (
         totals.recent.map((row) => <ActivityRow key={row.id} row={row} recent />)
       ) : (
-        <Text style={ui.body}>{t.noHistory}</Text>
+        <StatusRow icon="calendar" text={t.noHistory} />
       )}
     </Card>
   );
@@ -169,7 +175,7 @@ function Investments() {
   const { totals } = useAccess();
   const { t, show } = useDemo();
   return (
-    <Card compact>
+    <Card>
       <View style={ui.row}>
         <Icon name="investment" tint={color.action} />
         <Text style={[ui.heading, ui.grow]}>{t.investments}</Text>
@@ -213,10 +219,16 @@ function Investments() {
 }
 
 export function Home() {
-  const { t, language, show } = useDemo();
+  const { t, show } = useDemo();
   const { totals, refresh } = useAccess();
   const { width, fontScale } = useWindowDimensions();
-  const compact = (Math.min(width, 620) - 48) / 3 < 25 + fontScale * (language === "id" ? 78 : 60);
+  const stacked = (Math.min(width, 620) - 48) / fontScale < 302;
+  const tones = {
+    income: iconTone.mint,
+    expense: iconTone.peach,
+    transfer: iconTone.blue,
+    scanShort: iconTone.amber,
+  };
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     if (!refreshing) return;
@@ -228,16 +240,35 @@ export function Home() {
   }, [refreshing, refresh, totals]);
   return (
     <Page refreshing={refreshing} onRefresh={totals ? () => setRefreshing(true) : undefined}>
-      <BalanceDeck />
-      <View style={[ui.row, fontScale > 1.5 && styles.stack]}>
-        {(["income", "expense", "transfer"] as const).map((kind) => (
+      <BalanceDeck key={totals?.settings.maskBalances ? "masked" : "standard"} />
+      <View style={[ui.row, styles.actions, stacked && styles.stack]}>
+        {[
+          ...(["income", "expense", "transfer"] as const),
+          ...(__DEV__ ? ["scanShort" as const] : []),
+        ].map((kind) => (
           <Button
             key={kind}
-            onPress={() => show(kind === "transfer" && !totals ? "privacy" : kind)}
-            style={[styles.action, compact && styles.vertical, fontScale > 1.5 && styles.wide]}
+            onPress={() =>
+              show(
+                kind === "scanShort"
+                  ? totals
+                    ? { scan: null, fromHome: true }
+                    : "privacy"
+                  : kind === "transfer" && !totals
+                    ? "privacy"
+                    : kind,
+              )
+            }
+            style={[styles.action, stacked && styles.wide]}
           >
-            <Icon name={kind} tint={color.action} size={18} />
-            <Text style={styles.actionLabel}>{t[kind]}</Text>
+            <View style={[styles.symbol, { backgroundColor: tones[kind].surface }]}>
+              <Icon name={kind === "scanShort" ? "scan" : kind} tint={tones[kind].ink} size={22} />
+            </View>
+            <Text
+              style={[styles.actionLabel, !stacked && { fontSize: Math.min(12, width * 0.03) }]}
+            >
+              {t[kind]}
+            </Text>
           </Button>
         ))}
       </View>
@@ -265,29 +296,41 @@ const styles = StyleSheet.create({
   billTitle: { flexBasis: 105, flexGrow: 1, maxWidth: "100%" },
   track: { height: 8, backgroundColor: color.line, borderRadius: 6, overflow: "hidden" },
   bar: { height: "100%", backgroundColor: color.progress, borderRadius: 6 },
+  warning: { backgroundColor: color.caramel },
   excess: { backgroundColor: color.negative },
   out: { color: color.negative },
   shrink: { flexShrink: 1 },
 
-  stack: { flexDirection: "column", alignItems: "stretch" },
-  action: {
-    flex: 1,
-    flexDirection: "row",
-    gap: 4,
-    paddingHorizontal: 2,
-    paddingVertical: 7,
+  actions: {
+    gap: 3,
+    alignItems: "stretch",
+    padding: space.xs,
+    borderRadius: radius.card,
     backgroundColor: color.paper,
     ...shadow,
+  },
+  stack: { flexWrap: "wrap" },
+  action: {
+    flex: 1,
+    gap: space.sm,
+    paddingVertical: space.md,
+    borderRadius: radius.key,
   },
   actionLabel: {
     color: color.ink,
     fontFamily: font.bold,
-    fontSize: 13,
+    fontSize: 12,
     textAlign: "center",
     flexShrink: 1,
   },
-  vertical: { flexDirection: "column" },
-  wide: { flex: 0, flexDirection: "row" },
-  billIcon: { ...ui.center, width: 34, height: 34, borderRadius: 17, backgroundColor: color.sand },
+  symbol: { ...ui.center, width: 40, height: 40, borderRadius: 14 },
+  wide: { flexBasis: "46%", flexGrow: 1 },
+  billIcon: {
+    ...ui.center,
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    backgroundColor: iconTone.amber.surface,
+  },
   between: { ...ui.row, justifyContent: "space-between", flexWrap: "wrap" },
 });
