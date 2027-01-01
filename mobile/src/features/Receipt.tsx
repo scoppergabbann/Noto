@@ -26,6 +26,7 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
   const data = access.totals?.activity;
   const { t, language, show } = useDemo();
   const [failed, setFailed] = useState(false);
+  const [removeId, setRemoveId] = useState<string>();
   const [more, setMore] = useState(false);
   if (!data) return null;
   const { action, id, version } = panel;
@@ -55,20 +56,32 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
         </Button>
       </Sheet>
     );
+  function removeTemplate() {
+    if (removeId !== id) return setRemoveId(id);
+    attempt(() => {
+      access.shortcut("template", id, false);
+      setRemoveId(undefined);
+      if (action === "template") show(null);
+    });
+  }
+  const confirmRemoval = removeId === id && (
+    <>
+      <Text accessibilityRole="alert" style={ui.body}>
+        {t.removeTemplateHint}
+      </Text>
+      <Button onPress={() => setRemoveId(undefined)}>
+        <Text style={ui.link}>{t.cancelRestore}</Text>
+      </Button>
+    </>
+  );
   if (action === "template") {
     const source = data.templates.find((e) => e.id === id);
     return (
       <Sheet inline title={t.templates}>
         {source && (
           <>
-            <Button
-              onPress={() =>
-                attempt(() => {
-                  access.shortcut("template", id, false);
-                  show(null);
-                })
-              }
-            >
+            {confirmRemoval}
+            <Button onPress={removeTemplate}>
               <Text style={ui.link}>{t.dropTemplate}</Text>
             </Button>
             {error}
@@ -285,7 +298,14 @@ export function TransactionPanelView({ panel }: { panel: TransactionPanel }) {
               <Button onPress={() => go("duplicate")}>
                 <Text style={ui.link}>{t.duplicate}</Text>
               </Button>
-              <Button onPress={() => attempt(() => access.shortcut("template", id, !saved))}>
+              {saved && confirmRemoval}
+              <Button
+                onPress={
+                  saved
+                    ? removeTemplate
+                    : () => attempt(() => access.shortcut("template", id, true))
+                }
+              >
                 <Text style={ui.link}>{saved ? t.dropTemplate : t.makeTemplate}</Text>
               </Button>
             </>

@@ -4,6 +4,7 @@ export type Receipt = {
   merchant: string;
   time?: string;
   virtualAccount?: boolean;
+  qris?: boolean;
   date: string;
   amount?: number;
   currency: Currency;
@@ -64,13 +65,13 @@ function paymentAmount(raw: string) {
 }
 
 // Only extract the product and payment. Never use the customer's name or bank identifiers.
-function bcaPayment(lines: string[]): Result {
+function bankPayment(lines: string[], qris = false): Result {
   const text = lines.join(" ");
   if (
-    !/\b(?:transfer successful|transfer berhasil|transaksi berhasil|pembayaran berhasil)\b/i.test(
+    !/\b(?:pembayaran qris berhasil|qris (?:payment )?successful|transfer successful|transfer berhasil|transaksi berhasil|pembayaran berhasil)\b/i.test(
       text,
     ) ||
-    /\b(?:failed|unsuccessful|gagal|pending|tertunda|cancelled|dibatalkan|reversed|diproses)\b/i.test(
+    /\b(?:failed|unsuccessful|gagal|pending|tertunda|cancelled|dibatalkan|reversed|diproses|menunggu|processing|refunded|reversal|tidak berhasil)\b/i.test(
       text,
     )
   )
@@ -89,18 +90,30 @@ function bcaPayment(lines: string[]): Result {
       )
     )
       inHeader = false;
-    const product = line.match(/^(?:product name|nama produk)\s*[:=-]?\s*(.*)$/i);
+    const product = qris
+      ? line.match(/^(?:nama merchant|merchant(?: name)?|nama toko)\s*[:=-]?\s*(.*)$/i)
+      : line.match(/^(?:product name|nama produk)\s*[:=-]?\s*(.*)$/i);
     if (product) {
       const value = product[1] || next;
       if (
         /^[a-z][a-z0-9 .&'()-]{1,59}$/i.test(value) &&
-        !/\d{5}|^(?:source of fund|sumber dana|bill total|total|name|nama|details|reference|bca|nomor|no\.|IDR|Rp)\b/i.test(
+        !/\d{5}|^(?:source of fund|sumber dana|bill total|total|name|nama|details|reference|ref|no|rekening|nmid|rrn|terminal|merchant|tanggal|status|bca|nomor|no\.|IDR|Rp)\b/i.test(
           value,
         )
       )
         products.add(value);
     }
-    if (inHeader) {
+    if (qris) {
+      const numeric = line.match(/\b(\d{4})[-/](\d{2})[-/](\d{2})\b/);
+      if (numeric) {
+        try {
+          dates.add(calendarDay(numeric.slice(1).join("-")));
+        } catch {
+          dates.add("");
+        }
+      }
+    }
+    if (inHeader || qris) {
       const date = line.match(/\b(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})\b/i);
       if (date) {
         const month =
@@ -116,10 +129,18 @@ function bcaPayment(lines: string[]): Result {
         }
       }
       const time = line.match(/\b((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?\b/);
-      if (time && (date || time[0] === line)) times.add(time[1]);
+      if (
+        time &&
+        (date ||
+          time[0] === line ||
+          (qris && /^(?:waktu|time|\d{4}[-/]\d{2}[-/]\d{2})\b/i.test(line)))
+      )
+        times.add(time[1]);
     }
     // Bill Total can exclude fees. Require the explicit paid total and header to agree.
-    const payment = line.match(/^total\s*(?:payment|pembayaran|bayar)\b\s*[:=]?\s*(.*)$/i);
+    const payment = line.match(
+      /^total\s*(?:payment|pembayaran|bayar|transaksi)\b\s*[:=]?\s*(.*)$/i,
+    );
     if (payment || (inHeader && /^(?:IDR|Rp)(?![a-z])/i.test(line))) {
       let raw = payment ? payment[1] || next : line;
       if (/^(?:IDR|Rp\.?)$/i.test(raw))
@@ -131,7 +152,7 @@ function bcaPayment(lines: string[]): Result {
   }
   if (!amounts.size && !dates.size && !products.size) return "failed";
   return {
-    virtualAccount: true,
+    ...(qris ? { qris: true } : { virtualAccount: true }),
     currency: "IDR",
     category: "other",
     merchant: products.size === 1 ? [...products][0] : "",
@@ -150,7 +171,14 @@ export function readReceipt(text: string, preferred: Currency): Result {
     .slice(0, 100);
   const joined = lines.join(" ");
   if (/\bBCA\b/i.test(joined) && /\b(?:virtual account|nomor va)\b/i.test(joined))
-    return bcaPayment(lines);
+    return bankPayment(lines);
+  if (
+    /\bQRIS\b/i.test(joined) &&
+    /\b(?:berhasil|successful|gagal|failed|pending|diproses|transaksi|pembayaran|payment|status|tertunda|dibatalkan)\b/i.test(
+      joined,
+    )
+  )
+    return bankPayment(lines, true);
   const usd = /(?:\bUSD\b|\$)/i.test(text);
   const idr = /\b(?:IDR|RP)(?![a-z])/i.test(text);
   const currency = usd ? "USD" : idr ? "IDR" : preferred;
@@ -170,7 +198,7 @@ export function readReceipt(text: string, preferred: Currency): Result {
       }
     }
     const total = line.match(
-      /^(?:grand\s*total|total(?:\s+(?:bayar|belanja|akhir|due|amount))?|jumlah(?:\s+bayar)?|amount due|net total)\b\s*[:=]?\s*(.*)$/i,
+      /^(?:grand\s*total|total(?:\s+(?:pembayaran|payment|bayar|belanja|akhir|due|amount))?|jumlah(?:\s+bayar)?|amount due|net total)\b\s*[:=]?\s*(.*)$/i,
     );
     if (total) {
       const n = readTotal(total[1] || lines[i + 1] || "", currency);

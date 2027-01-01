@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Alert, Text, View } from "react-native";
 import { Card, ProtectedAmount } from "../ui/components";
 import type { CloudAccount } from "../data/cloudAccount";
+import { scheduleSync } from "../data/autoSync";
 import type { BookSync } from "../data/sync";
 import { useAccess } from "../ui/access";
 import { useDemo } from "../ui/session";
@@ -22,23 +23,12 @@ export function AutoSync({ account, sync }: { account: CloudAccount; sync: BookS
   useEffect(() => () => archive?.stop(), [archive, subject]);
   useEffect(() => {
     if (!subject || (panel && panel !== "profile")) return;
-    const tick = () =>
-      void sync.run().then((changed) => {
-        if (changed && account.subject() === subject) reload.current();
-        if (
-          account.subject() === subject &&
-          !["working", "conflict", "revoked", "unauthorized", "invalid"].includes(
-            sync.view().status,
-          )
-        )
-          void archive?.auto();
-      });
-    const initial = setTimeout(tick, 2000);
-    const timer = setInterval(tick, 60000);
-    return () => {
-      clearTimeout(initial);
-      clearInterval(timer);
-    };
+    return scheduleSync(
+      sync,
+      archive,
+      () => account.subject() === subject,
+      () => reload.current(),
+    );
   }, [account, sync, subject, totals, panel, archive]);
   return null;
 }
@@ -48,7 +38,7 @@ export function SyncPanel({ sync }: { sync: BookSync }) {
   const { language, t } = useDemo();
   const { reloadData, totals } = useAccess();
   const id = language === "id";
-  const { status, enabled, checked, canMerge, review, counts } = sync.view();
+  const { status, enabled, queued, checked, canMerge, review, counts } = sync.view();
   const label = {
     off: id ? "Nonaktif" : "Off",
     pending: id ? "Menunggu sinkronisasi" : "Pending",
@@ -163,11 +153,22 @@ export function SyncPanel({ sync }: { sync: BookSync }) {
       >
         {label}
       </Text>
-      {status === "offline" && (
+      {status === "offline" && queued && (
         <Text style={ui.body}>
           {id
             ? "Catatan di perangkat ini tetap tersedia. Perubahan belum dikirim ke cloud."
             : "Local records remain available. Changes have not synced yet."}
+        </Text>
+      )}
+      {enabled && (status === "pending" || status === "synced") && (
+        <Text style={ui.body}>
+          {queued
+            ? id
+              ? "Perubahan tersimpan di perangkat dan menunggu pengiriman."
+              : "Changes are saved on this device and queued."
+            : id
+              ? "Saat Noto aktif, perubahan dikirim setelah disimpan. Pemeriksaan rutin setiap 5 menit."
+              : "While Noto is active, saved changes are queued immediately. Routine checks run every 5 minutes."}
         </Text>
       )}
       {totals && <Line label={t.localEntries} value={String(totals.activity.rows.length)} />}

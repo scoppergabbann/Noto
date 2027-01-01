@@ -1,7 +1,7 @@
 import { useRestoredState } from "../ui/resume";
 import { portfolioEnabled } from "../data/portfolio";
 import { View, Text, TextInput, StyleSheet, useWindowDimensions } from "react-native";
-import { StatusRow, Button, Card, Page } from "../ui/components";
+import { BalanceGuard, StatusRow, Button, Card, Page } from "../ui/components";
 import { Icon } from "../ui/Art";
 import { useDemo, type Panel } from "../ui/session";
 import { useAccess } from "../ui/access";
@@ -175,7 +175,7 @@ export function Calendar({
 }: {
   month: string;
   end: string;
-  marksFor: (date: string) => string[];
+  marksFor?: (date: string) => string[];
   selected: string;
   select: (date: string) => void;
 }) {
@@ -217,7 +217,7 @@ export function Calendar({
               const i = week * 7 + column - offset;
               if (i < 0 || i >= days) return <View key={column} style={styles.cell} />;
               const date = month + "-" + String(i + 1).padStart(2, "0");
-              const rows = marksFor(date);
+              const rows = marksFor?.(date) ?? [];
               const current = date === selected;
               const marks = new Set(rows);
               const kind = getCalendarDayKind(date);
@@ -225,7 +225,7 @@ export function Calendar({
               const labelParts = [
                 full.format(new Date(date)),
                 holiday ? t.nationalHoliday + ": " + holiday : null,
-                t.activity + " " + rows.length,
+                marksFor ? t.activity + " " + rows.length : null,
               ].filter(Boolean);
               return (
                 <Button
@@ -396,6 +396,8 @@ function Journal({
     ["expense", t.outgoing],
     ["transfer", t.transfer],
   ] as const;
+  const { balancesHidden } = useAccess();
+  if (balancesHidden) return <Page title={t.activity}><BalanceGuard /></Page>;
   return (
     <Page
       pageKey="Activity"

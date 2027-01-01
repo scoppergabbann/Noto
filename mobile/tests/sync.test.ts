@@ -1,3 +1,4 @@
+import { scheduleSync } from "../src/data/autoSync";
 import {saveOptions} from "../src/data/vault";
 /// <reference types="node" />
 import { DatabaseSync } from "node:sqlite";
@@ -69,6 +70,75 @@ function server() {
     },
   };
 }
+it("coalesces writes, polls every five minutes when clean and stops on cleanup", async () => {
+  jest.useFakeTimers();
+  try {
+    const cloud = server();
+    const send = jest.fn(cloud.send);
+    const a = device(send);
+    a.sync.enable(true);
+    a.post("first");
+    const start = () => scheduleSync(a.sync, undefined, () => true, jest.fn());
+    let stop = start();
+    await jest.advanceTimersByTimeAsync(1000);
+    a.post("second");
+    stop();
+    stop = start();
+    await jest.advanceTimersByTimeAsync(1999);
+    expect(send).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(a.sync.view().queued).toBe(false);
+    await jest.advanceTimersByTimeAsync(299999);
+    expect(send).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(3);
+    a.post("third");
+    expect(a.sync.view().queued).toBe(true);
+    stop();
+    await jest.advanceTimersByTimeAsync(600000);
+    expect(send).toHaveBeenCalledTimes(3);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("automatically retries offline changes, reuses the operation and recovers on a new device", async()=>{
+  jest.useFakeTimers();
+  try {
+    const cloud=server();
+    let attempts=0;
+    const a=device(async packet=>{
+      const reply=await cloud.send(packet);
+      if(packet.action==="push" && ++attempts<=2) throw Error("lost reply");
+      return reply;
+    });
+    a.sync.enable(true);
+    a.post("income",55000);
+    const stop=scheduleSync(a.sync,undefined,()=>true,jest.fn());
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(a.sync.autoDelay()).toBe(5000);
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(a.sync.autoDelay()).toBe(10000);
+    a.post("later",15000);
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(a.sync.view().status).toBe("pending");
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(a.sync.view().status).toBe("synced");
+    expect(cloud.ops.size).toBe(2);
+    const b=device(cloud.send);
+    b.sync.enable(true);
+    const reload=jest.fn();
+    const close=scheduleSync(b.sync,undefined,()=>true,reload);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(summarize(b.ledger.read(),today,"IDR").cash).toBe(70000);
+    expect(b.read()).toEqual(a.read());
+    close();
+    stop();
+  } finally {jest.useRealTimers();}
+});
+
 it("round trips budgets, allocation revisions, independent gold and IDX holdings", async () => {
   const cloud = server(),
     a = device(cloud.send),
@@ -165,6 +235,73 @@ it("keeps offline edits across restart and retries the identical operation after
   expect(b.read()).toEqual(a.read());
   expect(b.read().history).toHaveLength(4);
 });
+it("keeps a correction pending when the previous amount is acknowledged", async () => {
+  const cloud = server();
+  let correct = true;
+  const a = device(async (packet) => {
+    const reply = await cloud.send(packet);
+    if (packet.action === "push" && correct) {
+      correct = false;
+      a.post("salary", 350000, 1);
+    }
+    return reply;
+  });
+  a.sync.enable(true);
+  a.post("salary", 200000);
+  await a.sync.run();
+  expect(a.sync.view().status).toBe("pending");
+  await a.start().run();
+  const b = device(cloud.send);
+  b.sync.enable(true);
+  await b.sync.run();
+  expect(b.read()).toEqual(a.read());
+  expect(b.read().history).toHaveLength(2);
+  expect(summarize(b.ledger.read(), today, "IDR")).toMatchObject({
+    cash: 350000, cashFlow: 350000, netWorth: 350000, debt: 0, reserveRequired: 0,
+  });
+});
+
+it("protects an entry saved while the initial cloud download is in flight", async () => {
+  const cloud = server();
+  const a = device(cloud.send);
+  a.sync.enable(true);
+  a.post("remote", 900000);
+  await a.sync.run();
+  const b = device(cloud.send);
+  b.sync.enable(true);
+  const flight = b.sync.run();
+  b.post("local", 50000);
+  await flight;
+  expect(b.sync.view().status).toBe("conflict");
+  expect(b.read().history.map((r) => r.event.id)).toEqual(["local"]);
+  expect(summarize(b.ledger.read(), today, "IDR").cash).toBe(50000);
+  expect(cloud.ops.size).toBe(1);
+});
+
+it("replays a push interrupted by locking without crediting income twice", async () => {
+  const cloud = server();
+  let lock = true;
+  const a = device(async (packet) => {
+    const reply = await cloud.send(packet);
+    if (packet.action === "push" && lock) {
+      lock = false;
+      a.sync.stop();
+    }
+    return reply;
+  });
+  a.sync.enable(true);
+  a.post("salary", 750000);
+  await a.sync.run();
+  expect(a.sync.view().status).toBe("pending");
+  expect(cloud.ops.size).toBe(1);
+  const resumed = a.start();
+  await resumed.run();
+  expect(resumed.view().status).toBe("synced");
+  expect(cloud.ops.size).toBe(1);
+  expect(a.read().history).toHaveLength(1);
+  expect(summarize(a.ledger.read(), today, "IDR").cash).toBe(750000);
+});
+
 it("does not seed an empty profile, merges only by consent and blocks overlapping edits", async () => {
   const cloud = server(),
     a = device(cloud.send),

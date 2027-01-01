@@ -14,7 +14,7 @@ import {
 
 import { formatMoney } from "../ui/copy";
 import { Icon, type SymbolName } from "../ui/Art";
-import { StatusRow, Button, Card, TransactionRow } from "../ui/components";
+import { BalanceGuard, StatusRow, Button, Card, TransactionRow } from "../ui/components";
 import { useRestoredState } from "../ui/resume";
 import { useDemo } from "../ui/session";
 import { Sheet } from "../ui/Sheet";
@@ -132,7 +132,7 @@ function EditIdentity({ done }: { done: () => void }) {
   );
 }
 function Profile() {
-  const { profile, totals, lock, exit, capture, preferences, google, sync } = useAccess();
+  const { balancesHidden, profile, totals, lock, exit, capture, preferences, google, sync } = useAccess();
   const { t, show, language, setLanguage, currency, setCurrency } = useDemo();
   useSyncExternalStore(google?.subscribe ?? noSubscription, google?.snapshot ?? noVersion);
   useSyncExternalStore(sync?.subscribe ?? noSubscription, sync?.snapshot ?? noVersion);
@@ -325,7 +325,7 @@ function Profile() {
       }
       onBack={sub && !archiveOpen && !google?.choosing ? () => go(null) : undefined}
     >
-      {sub === "editName" ? (
+      {balancesHidden && (sub === "syncTitle" || sub === "formatLocal") ? <BalanceGuard /> : sub === "editName" ? (
         <EditIdentity done={() => go(null)} />
       ) : sub === "formatLocal" ? (
         format
@@ -522,8 +522,12 @@ function ResetDemo() {
 
 export function Panels() {
   const { t, panel, show, currency } = useDemo();
-  const { totals, profile } = useAccess();
+  const { totals, profile, balancesHidden } = useAccess();
   if (!panel) return null;
+  if (balancesHidden && !(typeof panel === "string" &&
+    ["profile","chooser","income","expense","transfer","saved","privacy"].includes(panel))) {
+    return <Sheet inline title={t.hidden}><BalanceGuard /></Sheet>;
+  }
   if (typeof panel === "object" && "bullion" in panel)
     return totals ? <Bullion initial={panel.bullion} totals={totals} /> : <UnlockSheet />;
   if (panel === "idx") return totals ? <Idx totals={totals} /> : <UnlockSheet />;

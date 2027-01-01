@@ -1,3 +1,4 @@
+import { scheduleSync } from "../src/data/autoSync";
 /// <reference types="node" />
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -55,6 +56,7 @@ function setup() {
     );
     app.sandbox = memory;
     app.provider = {
+      exchange: async () => ({ status: "ok" as const, revision: 0 }),
       vault: store,
       login: async () => ({
         id: "alice",
@@ -82,7 +84,7 @@ function setup() {
       });
     return { app, vault, post };
   };
-  return { device, blobs, store, fail: () => (offline = true), next: () => (now += 86400000) };
+  return { device, blobs, store, fail: () => (offline = true), reconnect: () => (offline = false), advance: (ms: number) => (now += ms), next: () => (now += 86400000) };
 }
 it("does not reactivate an old archive handle after locking and unlocking the same profile", async () => {
   const { device, store } = setup();
@@ -119,6 +121,56 @@ it("requires a fresh local or cloud preview and aborts if the safety upload outl
   await expect(vault.restore(pin, plan, false)).rejects.toThrow();
   expect(app.summary().cash).toBe(2000);
 });
+it("runs opt-in backups independently of device sync and stops after disabling", async () => {
+  const { device, blobs, store, next } = setup();
+  const { app, vault, post } = await device();
+  await vault.connect(pin, vault.key(pin));
+  post("one");
+  const sync = app.sync()!;
+  expect(sync.view().enabled).toBe(false);
+  jest.useFakeTimers();
+  const stop = scheduleSync(sync, vault, () => true, jest.fn());
+  try {
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(blobs.size).toBe(0);
+    vault.setAuto(true);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(blobs.size).toBe(1);
+    expect(sync.view().enabled).toBe(false);
+    vault.setAuto(false);
+    const calls = store.mock.calls.length;
+    next();
+    post("two");
+    await jest.advanceTimersByTimeAsync(310000);
+    expect(store.mock.calls).toHaveLength(calls);
+  } finally {
+    stop();
+    jest.useRealTimers();
+  }
+});
+
+it("backs off failed automatic backups, keeps edits and retries without another save", async () => {
+  const { device, store, fail, reconnect, advance, blobs } = setup();
+  const { vault, post } = await device();
+  await vault.connect(pin, vault.key(pin));
+  vault.setAuto(true);
+  post("one");
+  fail();
+  await vault.auto();
+  expect(vault.view().failed).toBe(true);
+  const attempts = store.mock.calls.length;
+  post("two");
+  await vault.auto();
+  expect(store.mock.calls).toHaveLength(attempts);
+  reconnect();
+  advance(300000);
+  await vault.auto();
+  expect(blobs.size).toBe(1);
+  expect(vault.view().failed).toBe(false);
+  const [item] = await vault.list();
+  expect((await vault.preview(item)).cash).toBe(2000);
+});
+
 it("requires opt-in, backs up daily only on changes and uploads new attachments separately", async () => {
   const { device, store, next, blobs } = setup(),
     { vault, post, app } = await device();
@@ -159,6 +211,9 @@ it("restores on another installation only with the right key, PIN and verified s
   await a.vault.save(pin);
   const b = await device();
   b.post("other");
+  const sync = b.app.sync()!;
+  sync.enable(true);
+  expect(sync.view().queued).toBe(true);
   await expect(b.vault.connect(pin, "a".repeat(64))).rejects.toThrow();
   await b.vault.connect(pin, key);
   const row = (await b.vault.list())[0];
@@ -166,7 +221,11 @@ it("restores on another installation only with the right key, PIN and verified s
   expect(preview).toMatchObject({ cash: 1000, attachments: 1, missing: 0 });
   await expect(b.vault.restore("000000", preview, false)).rejects.toThrow();
   expect(blobs.size).toBe(1);
+  b.vault.setAuto(true);
   await b.vault.restore(pin, preview, false);
+  expect(sync.view()).toMatchObject({enabled:false,queued:false,status:"off"});
+  expect(b.vault.view().auto).toBe(false);
+  await expect(b.vault.restore(pin, preview, false)).rejects.toThrow();
   expect([...blobs.keys()].some((n) => n.includes("-safety-"))).toBe(true);
   expect([...b.app.attachment("input.one")]).toEqual([1, 2, 3]);
   expect(b.app.summary().activity.book.events.map((e) => e.id)).toEqual(["input.one"]);

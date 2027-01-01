@@ -754,3 +754,45 @@ TypeScript dan lint lulus. 274 tes Jest dalam 22 suite lulus termasuk pemisahan 
 - Lebar tab aktif langsung mengikuti pilihan tanpa animasi lebar. Kas masuk dan keluar berdampingan dengan nominal yang menyesuaikan ruang.
 - Typecheck, lint dan 276 tes lulus. Regresi perpindahan tab dan dua kolom diuji pada lebar 360 dp dan skala font 1,1.
 - Belum build atau uji perangkat. Cek perpindahan cepat Dompet–Analisis dan keterbacaan nominal panjang dengan font besar.
+
+### 19.0 — Audit lokal stabilitas dan integritas
+- Lingkup aplikasi pribadi dan bulan kalender. Audit Ledger.post, LocalAccess.save, prepareRestore, BookSync.exchange/ack dan AutoSync. Tidak mengubah perilaku aplikasi atau web.
+- SQLite dalam memori dan server simulasi. Koreksi Rp200.000 menjadi Rp350.000 saat push tetap dalam antrean hingga terkirim. Saldo, arus kas dan kekayaan bersih Rp350.000. Transaksi lokal Rp50.000 saat pull awal Rp900.000 memicu konflik dan tetap utuh. Penghentian sinkronisasi setelah server menerima Rp750.000 lalu memulai sesi baru menghasilkan satu operasi dan satu transaksi.
+- AutoSync menjadwalkan pemeriksaan setelah 2 detik dan setiap 60 detik pada kondisi yang memenuhi syarat. Perubahan totals atau panel menjadwalkan ulang. Evaluasi frekuensi saat 19.3. Belum mengukur lalu lintas, baterai atau kinerja Android.
+- Typecheck dan lint lulus, Jest 279/279, cloud lokal 12/12. Tanpa APK, emulator atau Supabase nyata.
+- Manual dengan profil sintetis pada build berikutnya. Catat saldo sebelum update, perbarui tanpa menghapus data, bandingkan riwayat dan saldo, uji kembali dari aplikasi bank dan kunci saat offline. Periksa waktu transisi dan konsumsi jaringan/baterai Android.
+
+### 19.1A–E — Pencatatan transaksi
+- A/B. Saat profil terbuka, cocokkan merchant persis setelah normalisasi spasi dan huruf, per jenis dan mata uang. Pilihan terbanyak tanpa seri, kategori tunggal dan rekening tersedia. Tanpa merchant, sarankan rekening setelah minimal dua pemakaian. Ketuk untuk menerapkan. Tidak mengirim data keluar.
+- C. Tekan lama kategori untuk favorit. Templat sejenis di atas dengan nama rekening. Konfirmasi pelepasan templat. Tanggal asal terlihat saat duplikasi, rekening sumber yang tidak tersedia perlu dipilih kembali.
+- D. Tinjauan transaksi manual baru menandai jenis, tanggal, nominal, mata uang, rekening dan merchant yang sama atau tujuan sama pada transfer. Boleh simpan transaksi lain secara eksplisit. Duplikat hasil scan tetap diblokir.
+- E. QRIS berstatus sukses dengan label merchant dan nominal IDR, tanggal teks atau ISO, jam bila terbaca. Rekening wajib dipilih. Perbaiki hasil cepat yang tertinggal di pemilih. Jalur internal tetap mengikuti izin privasi.
+- TypeScript dan lint bersih. Jest 285 tes dalam 23 suite lulus. Teks sintetis dan simulasi scanner saja. Tanpa APK, emulator maupun Supabase langsung. Panduan UI eksternal tidak tersedia dalam checkout.
+- Manual berikutnya uji bukti kamera dan galeri yang disamarkan, merchant berulang, nominal bertentangan, tekan lama kategori, tutup draf duplikat, dan pastikan saldo hanya berubah setelah konfirmasi.
+
+### 19.2A–E — Anggaran bulanan
+- Salin batas bulan sebelumnya untuk mata uang yang sama melalui pratinjau. Lewati kategori arsip dan batas yang sudah ada. Validasi ulang dan simpan sekaligus dalam transaksi SQLite, tanpa mengubah jurnal. Pemicu antrean sinkronisasi anggaran tetap berlaku.
+- Rekomendasi per kategori memakai rata-rata maksimal tiga bulan kalender penuh sebelum bulan pilihan dan sebelum bulan berjalan. Riwayat dimulai dari peristiwa nonkurs pertama per mata uang. Bulan tanpa beban setelah itu bernilai nol. Rekomendasi mengisi formulir dan masih perlu disimpan.
+- Beranda dan Anggaran menampilkan sisa per hari termasuk hari ini dengan pembulatan ke bawah. Peringatan 80% dan 100% mengikuti pemakaian aktual dan jadwal pengingat yang sudah ada.
+- Rollover opsional saat menyalin dari bulan yang sudah selesai. Batas efektif sebelumnya ditambah sisa positif sesuai transaksi tercatat. Salinan berikutnya memakai batas efektif tersebut. Tidak mengulang otomatis dan tidak menghitung ulang salinan jika riwayat lama diedit.
+- Jest 290/290 dalam 23 suite, lint dan TypeScript lulus. Uji mencakup ambang, tahun kabisat, pergantian tahun, pemisahan mata uang, pembatalan atomik dan saldo tetap. Tanpa build APK, emulator atau cloud langsung.
+- Manual berikutnya buka Anggaran Bulanan, pilih bulan dengan kategori belum diatur, tinjau hasil salinan, aktifkan Bawa sisa anggaran bila bulan sumber selesai. Cek jadwal notifikasi pada perangkat berizin dan bandingkan saldo sebelum/sesudah.
+
+### 19.3 — Antrean, cadangan dan pemulihan perangkat
+- Asumsi kombinasi kirim setelah perubahan dan pemeriksaan rutin. Saat sesi aktif dan layar mengizinkan (beranda/tab utama atau profil), tunggu 2 detik setelah perubahan terakhir, lalu jalankan antrean. Jika bersih periksa lagi dalam 5 menit. Pemeriksaan manual tetap tersedia. Tidak memakai layanan latar atau pendeteksi koneksi.
+- Jeda kegagalan jaringan sinkronisasi mulai 5 detik, cadangan otomatis mulai 30 detik, keduanya maksimal 5 menit per sesi. Jika sinkronisasi aktif, tunggu jurnal tersinkron sebelum cadangan otomatis. Jika nonaktif, persetujuan cadangan tetap mandiri. Cadangan profil otomatis harian bila berubah, lampiran terpisah.
+- Riwayat menandai cadangan manual/harian terbaru. Bandingkan jumlah catatan lokal dan arsip, peringatan antrean sebelum mengganti profil. Pemulihan penuh memerlukan PIN, kunci pemulihan terhubung, dan cadangan pengaman terverifikasi. Setelahnya sinkronisasi dan cadangan otomatis nonaktif.
+- Typecheck dan lint lulus. Jest 294 tes dalam 23 suite dan 12 tes cloud lokal lulus. Jam simulasi, SQLite dan server tiruan menguji jeda, balasan hilang, edit offline, perangkat baru, penghentian dan izin cadangan. Tanpa Supabase aktual, APK atau emulator.
+- Uji manual berikutnya dengan profil sintetis. Putus jaringan, simpan dua transaksi, kembali online saat tab utama terbuka, periksa status dan saldo di perangkat kedua. Tinjau cadangan sebelum memulihkan. Belum mengukur baterai atau lalu lintas Android.
+
+### 19.3 — Pemilih tanggal formulir
+- Kolom tanggal memakai kalender Aktivitas, navigasi bulan dan tahun, Hari ini serta opsi kosongkan tanggal beli emas. Format penyimpanan dan aturan tanggal tetap.
+- TypeScript, lint dan 294 tes lulus. Tes pemilihan tanggal saham, cicilan, beli dan jual emas serta konfirmasi hapus. Tanpa APK atau emulator. Uji manual berikutnya dengan layar kecil dan font besar.
+
+### 19.3 — Akses hapus emas
+- Tombol Detail emas dan Hapus pada kartu Koleksi di luar mode jual. Hapus membuka konfirmasi, Batal kembali ke Koleksi. Pada detail, tombol hapus dipindah ke atas dokumen.
+- TypeScript, lint dan 294 tes lulus termasuk batal dari kartu dan hapus sisa emas dari detail. Belum build atau uji perangkat.
+
+### 19.3 — Samarkan saldo lintas tab
+- Satu mode mata dalam sesi. Beranda menyembunyikan ringkasan finansial, Aktivitas dan Dompet menunggu tombol Tampilkan saldo, Analisis menyembunyikan nominal dan grafik. Panel investasi, cadangan dan detail privat memerlukan pilihan tampilkan. Input manual tetap menampilkan angka yang sedang dimasukkan. Kunci PIN tetap terpisah.
+- Tes lintas tab, aksesibilitas dan pintasan investasi. Jest 295 tes lulus, TypeScript dan lint lulus. Belum build atau uji HP. Periksa juga tombol mata, kunci PIN dan kembali dari latar belakang pada layar kecil.

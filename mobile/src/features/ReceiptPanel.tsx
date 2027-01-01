@@ -31,6 +31,12 @@ export function ReceiptPanel({
   const { t, show } = useDemo();
   const { scan, capture } = useAccess();
   const [result, setResult] = useState(initial);
+  // A fast scanner may return before React commits the picker dismissal.
+  const [previous, setPrevious] = useState(initial);
+  if (previous !== initial) {
+    setPrevious(initial);
+    setResult(initial);
+  }
   const back = () => show(fromHome ? null : "expense");
   if (capture.enabled || capture.pending)
     return (
@@ -138,7 +144,7 @@ function Review({
   const [selected, choose] = useState("");
   const account =
     accounts.find((a) => a.id === selected)?.id ??
-    (receipt.virtualAccount ? undefined : accounts[0]?.id);
+    (receipt.virtualAccount || receipt.qris ? undefined : accounts[0]?.id);
   const choices = [
     ...categories.expense.filter((c) => !totals.settings.labels[c]?.archived),
     ...keysFor(totals.settings.custom, "expense"),
@@ -192,6 +198,7 @@ function Review({
           ? t.receiptIncomplete
           : t.receiptDraft}
       </Text>
+      {receipt.qris && <Text style={ui.label}>{t.qrisReview}</Text>}
       {receipt.virtualAccount && <Text style={ui.label}>{t.receiptVa}</Text>}
       <Card compact>
         <Field label={t.merchant} value={merchant} set={setMerchant} />
@@ -205,7 +212,7 @@ function Review({
           }}
           maxLength={10}
         />
-        {receipt.virtualAccount && (
+        {(receipt.virtualAccount || receipt.qris) && (
           <Field
             temporal="time"
             label={t.time + " (HH:mm)"}

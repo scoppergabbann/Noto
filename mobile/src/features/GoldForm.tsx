@@ -237,7 +237,7 @@ export function GoldForm({
           {action !== "goal" && (
             <Field
               temporal="date"
-              label={opening ? t.goldRecorded + " · YYYY-MM-DD" : t.dateHint}
+              label={opening ? t.goldRecorded : t.dateHint}
               value={draft.date}
               set={(date) => update({ date })}
               maxLength={10}

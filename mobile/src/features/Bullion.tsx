@@ -130,6 +130,7 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
   const offsets = useRef(new Map<string, number>());
   const [tab, setTab] = useRestoredState("Bullion.tab", 0);
   const [selling, setSelling] = useState(false);
+  const [removeFromList, setRemoveFromList] = useState(false);
   const [id, open] = useRestoredState("Bullion.id", initial),
     [op, setOp] = useRestoredState<Operation | undefined>("Bullion.op", undefined),
     [brand, select] = useRestoredState<Brand>("Bullion.brand", "Antam");
@@ -148,6 +149,7 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
   }
   function move(next: string) {
     if (access.files.selected()?.goldId) access.files.discard();
+    setRemoveFromList(false);
     open(next);
     setSelling(false);
     setOp(undefined);
@@ -164,7 +166,7 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
         initial={brand}
         cache={feed?.prices ?? []}
         x={x}
-        back={() => setOp(undefined)}
+        back={() => removeFromList ? move("") : setOp(undefined)}
         done={move}
       />
     );
@@ -220,10 +222,10 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
               <Text style={ui.link}>Edit data</Text>
             </Button>
           </View>
-          <Documents id={id} totals={totals} />
           <Button onPress={() => setOp("remove")}>
             <Text style={[ui.link, { color: color.negative }]}>Hapus kepemilikan</Text>
           </Button>
+          <Documents id={id} totals={totals} />
         </>
       ) : (
         <>
@@ -305,44 +307,70 @@ export function Bullion({ initial, totals }: { initial: string; totals: Totals }
                 .slice()
                 .reverse()
                 .map((p) => (
-                  <Button
-                    key={p.buy.id}
-                    style={s.tile}
-                    onPress={() => {
-                      move(p.buy.id);
-                      if (selling) setOp("sell");
-                    }}
-                  >
-                    <View style={s.between}>
-                      <Label x={p} />
-                      {p.gain !== null && (
-                        <Text style={[ui.label, tone(p.gain)]}>{percent(p.gain, p.cost ?? 0)}</Text>
-                      )}
-                    </View>
-                    <View style={s.between}>
-                      <View>
-                        <Text style={s.small}>Modal</Text>
-                        <Text style={ui.amount}>{amount(p.cost)}</Text>
+                  <View key={p.buy.id} style={s.tile}>
+                    <Button
+                      style={{ alignItems: "stretch", gap: 12 }}
+                      onPress={() => {
+                        move(p.buy.id);
+                        if (selling) setOp("sell");
+                      }}
+                    >
+                      <View style={s.between}>
+                        <Label x={p} />
+                        {p.gain !== null && (
+                          <Text style={[ui.label, tone(p.gain)]}>
+                            {percent(p.gain, p.cost ?? 0)}
+                          </Text>
+                        )}
                       </View>
-                      <View>
-                        <Text style={s.small}>Nilai buyback</Text>
-                        <Text style={ui.amount}>{amount(p.value)}</Text>
+                      <View style={s.between}>
+                        <View>
+                          <Text style={s.small}>Modal</Text>
+                          <Text style={ui.amount}>{amount(p.cost)}</Text>
+                        </View>
+                        <View>
+                          <Text style={s.small}>Nilai buyback</Text>
+                          <Text style={ui.amount}>{amount(p.value)}</Text>
+                        </View>
                       </View>
-                    </View>
-                    <Text style={s.small}>
-                      Beli{" "}
-                      {p.cost === null
-                        ? "—"
-                        : rp(goldRatio(p.cost, 1000, p.count * p.buy.weightMg))}
-                      /g · Buyback {amount(perGram(p))}/g
-                    </Text>
-                    <View style={[s.between, s.foot]}>
-                      <Text style={s.small}>{origin(p, totals.day, stored(p))}</Text>
-                      <Text style={[ui.label, tone(p.gain ?? 0)]}>
-                        {p.gain === null ? "—" : sign(p.gain)} ›
+                      <Text style={s.small}>
+                        Beli{" "}
+                        {p.cost === null
+                          ? "—"
+                          : rp(goldRatio(p.cost, 1000, p.count * p.buy.weightMg))}
+                        /g · Buyback {amount(perGram(p))}/g
                       </Text>
-                    </View>
-                  </Button>
+                      <View style={[s.between, s.foot]}>
+                        <Text style={s.small}>{origin(p, totals.day, stored(p))}</Text>
+                        <Text style={[ui.label, tone(p.gain ?? 0)]}>
+                          {p.gain === null ? "—" : sign(p.gain)} ›
+                        </Text>
+                      </View>
+                    </Button>
+                    {!selling && (
+                      <View style={ui.row}>
+                        <Button style={s.action} onPress={() => move(p.buy.id)}>
+                          <Text style={ui.link}>Detail emas</Text>
+                        </Button>
+                        <Button
+                          style={s.action}
+                          accessibilityLabel={
+                            "Hapus emas " +
+                            name(p.buy.brand) +
+                            " " +
+                            grams(p.count * p.buy.weightMg)
+                          }
+                          onPress={() => {
+                            move(p.buy.id);
+                            setRemoveFromList(true);
+                            setOp("remove");
+                          }}
+                        >
+                          <Text style={[ui.label, { color: color.negative }]}>Hapus</Text>
+                        </Button>
+                      </View>
+                    )}
+                  </View>
                 ))}
             </>
           )}

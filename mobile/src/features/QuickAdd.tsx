@@ -1,5 +1,6 @@
 import { CustomCategory, keysFor } from "./CustomCategory";
 import { customKey, budgetParent } from "../../../shared/finance";
+import { suggestEntry, possibleDuplicate } from "../data/smartEntry";
 import { terbilang } from "../data/terbilang";
 import { useRestoredState } from "../ui/resume";
 import { portfolioEnabled } from "../data/portfolio";
@@ -12,7 +13,7 @@ import {
   summarize,
   type Fund,
 } from "../../../shared/finance";
-import { Choice, formatTemporal, goalName, IdrInput } from "./WalletParts";
+import { Choice, Field, formatTemporal, goalName, IdrInput } from "./WalletParts";
 import { Sheet } from "../ui/Sheet";
 import { useEffect, useState, useRef } from "react";
 import { Keyboard, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
@@ -141,7 +142,7 @@ function Form({
 }: Props & { kind: Transaction["kind"] }) {
   const { language, currency: preferred, t, show } = useDemo();
   const access = useAccess();
-  const data = access.totals?.activity;
+  const data = access.balancesHidden ? undefined : access.totals?.activity;
   const sessionKey =
     "entry." +
     kind +
@@ -174,13 +175,15 @@ function Form({
   )?.event;
   const [account, setAccount] = useRestoredState(
     draftKey("account"),
-    [
-      draft?.account,
-      source?.account,
-      parent?.account,
-      last && "account" in last ? last.account : undefined,
-      options[0]?.id,
-    ].find((id) => options.some((a) => a.id === id)),
+    source && !edit
+      ? options.find((a) => a.id === source.account)?.id
+      : [
+          draft?.account,
+          source?.account,
+          parent?.account,
+          last && "account" in last ? last.account : undefined,
+          options[0]?.id,
+        ].find((id) => options.some((a) => a.id === id)),
   );
   const [fund, setFund] = useRestoredState<Fund | null>(
     draftKey("fund"),
@@ -192,7 +195,9 @@ function Form({
       (source?.kind === "transfer" &&
       options.some((a) => a.id === source.destination && a.id !== account)
         ? source.destination
-        : options.find((a) => a.id !== account)?.id),
+        : source?.kind === "transfer" && !edit
+          ? undefined
+          : options.find((a) => a.id !== account)?.id),
   );
   const [digits, setDigits] = useRestoredState(
     draftKey("digits"),
@@ -294,6 +299,17 @@ function Form({
   const selected = positions.findIndex(
     (p) => p.fund.goal === fund?.goal && p.fund.account === fund.account,
   );
+  const hint =
+    data && !linked && !edit && !source && !transfer && !review
+      ? suggestEntry(
+          data.book.events,
+          { kind, currency, merchant },
+          choices,
+          options.map((a) => a.id),
+        )
+      : undefined;
+  const suggestedAccount = options.find((a) => a.id === hint?.account && a.id !== account);
+  const suggestedCategory = choices.find((c) => c === hint?.category && c !== category);
   const suggested = data?.rows.find(
     ({ event: e }) =>
       e.kind === kind &&
@@ -322,7 +338,7 @@ function Form({
     numeric = false,
     hint = label,
   ) => {
-    const temporal = hint === "YYYY-MM-DD" ? "date" : hint === "HH:mm" ? "time" : undefined;
+    const temporal = hint === "HH:mm" ? "time" : undefined;
     const props = {
       style: styles.note,
       accessibilityLabel: label,
@@ -341,7 +357,7 @@ function Form({
         keyboardType={numeric || temporal ? "number-pad" : "default"}
         autoComplete="off"
         autoCorrect={false}
-        maxLength={temporal ? (temporal === "date" ? 10 : 5) : numeric ? 15 : 120}
+        maxLength={temporal ? 5 : numeric ? 15 : 120}
       />
     );
   };
@@ -448,6 +464,14 @@ function Form({
       </View>
     );
   }
+  function toggleFavorite(key: string) {
+    if (!data) return;
+    try {
+      access.shortcut("favorite", key, !data.favorites.includes(key));
+    } catch {
+      setError(t.writeError);
+    }
+  }
   const favoriteKey = kind === "expense" ? (main ?? category) : category;
   const favorite = data?.favorites.includes(favoriteKey);
   const saveText = edit
@@ -464,6 +488,19 @@ function Form({
   if (transfer && options.length < 2)
     return <EmptyState title={t.transfer} detail={t.twoAccounts} icon="transfer" />;
   if (review) {
+    const similar =
+      access.totals &&
+      !edit &&
+      !linked &&
+      possibleDuplicate(access.totals.activity.book.events, {
+        kind,
+        currency,
+        merchant,
+        date,
+        account,
+        destination,
+        amount: value,
+      });
     const rows = [
       [transfer ? t.source : t.account, options.find((a) => a.id === account)?.name],
       ...(transfer
@@ -510,8 +547,13 @@ function Form({
             {error}
           </Text>
         )}
+        {similar && (
+          <Text accessibilityRole="alert" style={[ui.body, { color: color.negative }]}>
+            {t.similarEntry}
+          </Text>
+        )}
         <Button style={styles.save} disabled={!canSave} onPress={save}>
-          <Text style={[ui.label, styles.inverse]}>{saveText}</Text>
+          <Text style={[ui.label, styles.inverse]}>{similar ? t.saveAnyway : saveText}</Text>
         </Button>
         <Button onPress={() => setReview(false)}>
           <Text style={ui.link}>{t.back}</Text>
@@ -567,23 +609,37 @@ function Form({
               </Button>
             )}
           {!!data?.templates.length && (
-            <Button accessibilityLabel={t.templates} onPress={() => setTemplates(!templates)}>
+            <Button
+              accessibilityState={{ expanded: templates }}
+              accessibilityLabel={t.templates}
+              onPress={() => setTemplates(!templates)}
+            >
               <Icon name="star" tint={color.action} />
             </Button>
           )}
         </View>
       )}
       {templates &&
-        data?.templates.map((e) => (
-          <Button
-            key={e.id}
-            style={styles.picker}
-            onPress={() => show({ action: "template", id: e.id, version: 0 })}
-          >
-            <Text style={[ui.label, ui.grow]}>{e.merchant || e.note || t[e.kind]}</Text>
-            <Text style={ui.amount}>{formatMoney(e.amount, e.currency, language)}</Text>
-          </Button>
-        ))}
+        data?.templates
+          .slice()
+          .sort((a, b) => Number(b.kind === kind) - Number(a.kind === kind))
+          .map((e) => (
+            <Button
+              key={e.id}
+              style={styles.picker}
+              onPress={() => show({ action: "template", id: e.id, version: 0 })}
+            >
+              <View style={ui.grow}>
+                <Text style={ui.label}>{e.merchant || e.note || t[e.kind]}</Text>
+                <Text style={ui.body}>
+                  {[t[e.kind], data.book.accounts.find((a) => a.id === e.account)?.name]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              </View>
+              <Text style={ui.amount}>{formatMoney(e.amount, e.currency, language)}</Text>
+            </Button>
+          ))}
       {kind === "refund" && <Text style={ui.body}>{t.refundHint}</Text>}
       <View style={styles.numberBlock}>
         <View style={ui.row}>
@@ -633,6 +689,11 @@ function Form({
           </>
         )}
       </View>
+      {source && !edit && (
+        <Text style={ui.body}>
+          {t.duplicate} · {displayDate(source.date, language)}
+        </Text>
+      )}
       {!!choices.length && !split && (
         <View style={styles.grid}>
           {choices.map((c) => (
@@ -642,6 +703,8 @@ function Form({
                 selected: c === category || (kind === "expense" && main === c),
               }}
               onPress={() => setCategory(c)}
+              accessibilityHint={data && !linked ? t.holdFavorite : undefined}
+              onLongPress={data && !linked ? () => toggleFavorite(c) : undefined}
               style={[
                 styles.choice,
                 compact && styles.half,
@@ -708,6 +771,24 @@ function Form({
         </Button>
       )}
       {!linked && !transfer && field(t.merchant, merchant, setMerchant)}
+      {!split && suggestedCategory && (
+        <Button style={styles.picker} onPress={() => setCategory(suggestedCategory)}>
+          <Text style={ui.body}>{t.suggestCategory}</Text>
+          <Text style={[ui.link, styles.shrink]}>{t[suggestedCategory]}</Text>
+        </Button>
+      )}
+      {suggestedAccount && !fund && (
+        <Button
+          style={styles.picker}
+          onPress={() => {
+            setAccount(suggestedAccount.id);
+            setAccountsOpen(false);
+          }}
+        >
+          <Text style={ui.body}>{t.suggestAccount}</Text>
+          <Text style={[ui.link, styles.shrink]}>{suggestedAccount.name}</Text>
+        </Button>
+      )}
       {transfer ? (
         <>
           <View style={styles.grid}>
@@ -759,12 +840,22 @@ function Form({
       )}
       {details && (
         <View style={styles.numberBlock}>
-          <Text style={ui.label}>
-            {t.date} · {t.time}
-          </Text>
-          <View style={styles.grid}>
-            <View style={{ flex: 2 }}>{field(t.date, date, setDate, false, "YYYY-MM-DD")}</View>
-            <View style={ui.grow}>{field(t.time, time, setTime, false, "HH:mm")}</View>
+          <View style={[ui.row, { alignItems: "flex-end" }]}>
+            <View style={{ flex: 2 }}>
+              <Field
+                temporal="date"
+                label={t.date}
+                value={date}
+                set={(v) => {
+                  setDate(v);
+                  setError("");
+                }}
+              />
+            </View>
+            <View style={ui.grow}>
+              <Text style={ui.label}>{t.time}</Text>
+              {field(t.time, time, setTime, false, "HH:mm")}
+            </View>
           </View>
           {field(t.tags, tags, setTags)}
           {kind === "expense" && !split && main && (
@@ -804,16 +895,7 @@ function Form({
             />
           )}
           {data && !linked && !transfer && !split && (
-            <Button
-              style={ui.row}
-              onPress={() => {
-                try {
-                  access.shortcut("favorite", favoriteKey, !favorite);
-                } catch {
-                  setError(t.writeError);
-                }
-              }}
-            >
+            <Button style={ui.row} onPress={() => toggleFavorite(favoriteKey)}>
               <Icon name="star" tint={color.action} />
               <Text style={ui.link}>{favorite ? t.unfavorite : t.favorite}</Text>
             </Button>

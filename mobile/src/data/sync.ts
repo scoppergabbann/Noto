@@ -187,6 +187,7 @@ export class BookSync {
   };
   snapshot = () => this.revision;
   private update(s: Status) {
+    if (s === "synced" || s === "pending") this.retryAt = this.failures = 0;
     this.state = s;
     this.revision++;
     this.listeners.forEach((f) => f());
@@ -201,6 +202,17 @@ export class BookSync {
       id,
     )[0];
   }
+  // Reading queue metadata avoids loading the journal snapshot on every idle wake.
+  autoDelay() {
+    const q = this.queue();
+    if (!q?.enabled || this.signal || ["conflict","invalid","unauthorized","revoked"].includes(this.state))
+      return Infinity;
+    const now = this.now();
+    const wait = this.retryAt - now;
+    if (wait > 0 && wait <= 300000) return wait;
+    if (this.state !== "synced" || q.dirty || q.op || !q.checked || now < q.checked) return 0;
+    return Math.max(0, q.checked + 300000 - now);
+  }
   view() {
     const q = this.queue();
     const status = !q?.enabled
@@ -212,6 +224,7 @@ export class BookSync {
       status: this.state === "invalid" ? "invalid" : status,
       enabled: !!q?.enabled,
       checked: q?.checked,
+      queued: !!q?.enabled && !!(q.dirty || q.op),
       canMerge: !!q?.enabled && !!this.mergePlan && !this.mergePlan.review,
       review: q?.enabled ? this.mergePlan?.review : undefined,
       counts:
@@ -378,7 +391,7 @@ export class BookSync {
       !q?.enabled ||
       this.signal ||
       (!manual &&
-        (this.now() < this.retryAt ||
+        ((this.now() < this.retryAt && this.retryAt - this.now() <= 300000) ||
           ["conflict", "invalid", "revoked", "unauthorized"].includes(this.state)))
     )
       return false;
@@ -408,7 +421,6 @@ export class BookSync {
         return;
       }
       check(Number.isSafeInteger(result.revision) && result.revision >= q.base, "Invalid revision");
-      this.retryAt = this.failures = 0;
       return result;
     };
     try {

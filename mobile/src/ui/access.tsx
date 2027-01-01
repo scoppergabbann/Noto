@@ -3,6 +3,8 @@ import type { Input, LocalAccess, Profile } from "../data/access";
 import type { Target } from "../data/activity";
 
 export type Access = {
+  balancesHidden: boolean;
+  setBalancesHidden: (hidden: boolean) => void;
   capture: Omit<ReturnType<typeof import("./capture").useCapture>, "reset">;
   profile: Profile;
   google?: ReturnType<LocalAccess["google"]>;

@@ -80,7 +80,7 @@ function Content({ totals }: { totals: Totals }) {
   const tight = width / fontScale < 335 || [r.cashIn, r.cashOut].some((n) => money(n).length > 14);
   const first = new Date(month + "-01");
   const [showPeriod, setShowPeriod] = useRestoredState("Insights.showPeriod", false);
-  const [masked, setMasked] = useRestoredState("Insights.masked", false);
+  const { balancesHidden: masked, setBalancesHidden: setMasked } = useAccess();
   const periodLabel = multi
     ? monthLabel(ctx.series[0].month) + " – " + monthLabel(month)
     : new Intl.DateTimeFormat(locale[language], {

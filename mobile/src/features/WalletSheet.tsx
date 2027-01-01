@@ -1,6 +1,6 @@
 import { CustomCategory, keysFor } from "./CustomCategory";
 import { useRestoredState } from "../ui/resume";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Text, View, StyleSheet } from "react-native";
 import {
   accountTypes,
@@ -24,6 +24,13 @@ import { Button, Card } from "../ui/components";
 import { Icon } from "../ui/Art";
 import { Action, Choice, Field, Line, styles, useWallet, type Totals } from "./WalletParts";
 import type { WalletCommand } from "../data/ledger";
+import {
+  budgetPercent,
+  copyRows,
+  dailyBudget,
+  spendingHistory,
+  suggestedLimit,
+} from "../data/smartBudget";
 import { monthlyBudget } from "../data/home";
 import { activityMonth } from "../data/activity";
 import { JumatSettings } from "./Reminders";
@@ -728,6 +735,28 @@ function Budgets(props: Props) {
   const [calendar, setCalendar] = useRestoredState("WalletSheet.calendar", false);
   const [selected, select] = useRestoredState("WalletSheet.selected", day);
   const [alertFailed, setAlertFailed] = useState(false);
+  const [preview, setPreview] = useRestoredState("WalletSheet.copyMonth", "");
+  const [carryMonth, setCarryMonth] = useRestoredState("WalletSheet.carryMonth", "");
+  const [invalid, setInvalid] = useState(false);
+  const [inputRevision, resetInput] = useState(0);
+  const copying = preview === month;
+  const closed = month <= day.slice(0, 7);
+  const rollover = closed && copying && carryMonth === month;
+  const history = useMemo(
+    () => (panel.wallet === "budget" ? spendingHistory(book, currency, month, day) : []),
+    [book, currency, month, day, panel.wallet],
+  );
+  const average = suggestedLimit(history, category);
+  const labels = props.totals.settings.labels;
+  const activeCategory = (key: string) =>
+    customKey(key)
+      ? !!props.totals.settings.custom?.[key] && !props.totals.settings.custom[key].archived
+      : !labels[key as keyof typeof labels]?.archived;
+  const candidates = copyRows(book, month, currency, day, rollover).filter(
+    (row) =>
+      activeCategory(row.category) && activeCategory(budgetParent(row.category) ?? row.category),
+  );
+  const tooLarge = candidates.some((row) => row.base + row.carry > 999999999999999);
   const limits = book.budgets.filter((b) => b.month === month && b.currency === currency);
   const [value, setValue] = useRestoredState(
     "WalletSheet.value",
@@ -737,6 +766,7 @@ function Budgets(props: Props) {
   const custom = props.totals.settings.custom;
   const choose = (k: string) => {
     setCategory(k);
+    setInvalid(false);
     setValue(String(limits.find((b) => b.category === k)?.limit ?? ""));
   };
   const title = new Intl.DateTimeFormat(locale[language], {
@@ -745,6 +775,8 @@ function Budgets(props: Props) {
     timeZone: "UTC",
   }).format(new Date(month + "-01"));
   function jump(n: number) {
+    setPreview("");
+    setCarryMonth("");
     const d = new Date(month + "-01");
     d.setUTCMonth(d.getUTCMonth() + n);
     if (d.getUTCFullYear() >= 1000 && d.getUTCFullYear() <= 9999)
@@ -795,9 +827,27 @@ function Budgets(props: Props) {
         </Card>
         <Card>
           <Line label={t.used} value={money(s.budgetSpent.get(category) ?? 0)} />
+          {average > 0 && average <= 999999999999999 && (
+            <>
+              <Line
+                label={t.avgBudget.replace("{n}", String(history.length))}
+                value={money(average)}
+              />
+              <Action
+                title={t.applyAverage}
+                run={() => {
+                  setInvalid(false);
+                  resetInput((v) => v + 1);
+                  setValue(String(average));
+                }}
+              />
+            </>
+          )}
           <Field
             numeric={currency !== "IDR"}
             formatIdr={currency === "IDR"}
+            key={category + ":" + inputRevision}
+            onRejectedChange={setInvalid}
             label={t.limit + " · " + currency}
             value={value}
             set={setValue}
@@ -808,7 +858,7 @@ function Budgets(props: Props) {
           </Text>
         </Card>
         {error}
-        {!!value && (
+        {!!value && !invalid && (
           <Action
             primary
             title={t.budgetSave}
@@ -869,6 +919,11 @@ function Budgets(props: Props) {
               <Text style={[ui.label, styles.light]}>
                 {t.used} · {money(total.used)} / {money(total.limit)}
               </Text>
+              {month === day.slice(0, 7) && (
+                <Text style={[ui.body, styles.light]}>
+                  {t.dailyBudget} · {money(dailyBudget(total.limit, total.used, day))}
+                </Text>
+              )}
             </View>
           )}
           {limits.map(({ category, limit }) => {
@@ -877,7 +932,7 @@ function Budgets(props: Props) {
               : budgetCategories.find((k) => k === category);
             const used = s.budgetSpent.get(category) ?? 0;
             const left = s.remainingBudget.get(category)!;
-            const pct = limit ? Math.round((used / limit) * 100) : 0;
+            const pct = budgetPercent(used, limit);
             return (
               <View key={category} style={local.box}>
                 <Line
@@ -889,7 +944,7 @@ function Budgets(props: Props) {
                   label={key ? t[key] : category}
                   hint={money(used) + " / " + money(limit)}
                   value={pct + "%"}
-                  warn={left < 0}
+                  warn={left <= 0}
                   onPress={() => show({ wallet: "budget", currency, month, id: category })}
                 />
                 <View
@@ -904,18 +959,76 @@ function Budgets(props: Props) {
                       height: 7,
                       width: (Math.max(0, Math.min(100, pct)) + "%") as `${number}%`,
                       backgroundColor:
-                        left < 0 ? color.negative : pct >= 80 ? color.caramel : color.positive,
+                        left <= 0 ? color.negative : pct >= 80 ? color.caramel : color.positive,
                     }}
                   />
                 </View>
                 <Text style={[ui.body, left < 0 && styles.warn]}>
-                  {left < 0 ? t.overBudget : pct >= 80 ? t.nearLimit + " · " + t.left : t.left}{" "}
+                  {left < 0
+                    ? t.overBudget
+                    : left === 0
+                      ? t.budgetReached
+                      : pct >= 80
+                        ? t.nearLimit + " · " + t.left
+                        : t.left}{" "}
                   {money(Math.abs(left))}
                 </Text>
               </View>
             );
           })}
           {!limits.length && <Text style={ui.body}>{t.noneYet}</Text>}
+          {!!candidates.length &&
+            (!copying ? (
+              <Action title={t.copyPrevious} run={() => setPreview(month)} />
+            ) : (
+              <Card compact>
+                <Text style={ui.heading}>{t.copyPrevious}</Text>
+                <Text style={ui.body}>{t.copyHint}</Text>
+                {closed ? (
+                  <Button
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: rollover }}
+                    onPress={() => setCarryMonth(rollover ? "" : month)}
+                    style={ui.row}
+                  >
+                    <Text style={[ui.label, ui.grow]}>{t.rollover}</Text>
+                    <Icon name={rollover ? "check" : "plus"} tint={color.action} />
+                  </Button>
+                ) : (
+                  <Text style={ui.body}>{t.closedOnly}</Text>
+                )}
+                {rollover && <Text style={ui.body}>{t.rolloverHint}</Text>}
+                {candidates.map((row) => (
+                  <Line
+                    key={row.category}
+                    label={t[row.category as keyof typeof t] ?? row.category}
+                    hint={row.carry ? money(row.base) + " + " + money(row.carry) : undefined}
+                    value={
+                      row.base + row.carry > 999999999999999
+                        ? t.invalidAmount
+                        : money(row.base + row.carry)
+                    }
+                  />
+                ))}
+                {error}
+                {!tooLarge && (
+                  <Action
+                    primary
+                    title={t.applyCopy}
+                    run={() =>
+                      submit({ action: "copyBudgets", currency, month, rollover, rows: candidates })
+                    }
+                  />
+                )}
+                <Action
+                  title={t.cancelRestore}
+                  run={() => {
+                    setPreview("");
+                    setCarryMonth("");
+                  }}
+                />
+              </Card>
+            ))}
           <Action
             primary
             title={t.budgetNew}

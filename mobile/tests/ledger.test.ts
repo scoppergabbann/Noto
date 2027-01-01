@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { copyRows, spendingHistory, suggestedLimit, dailyBudget, budgetPercent } from "../src/data/smartBudget";
 import { DatabaseSync } from "node:sqlite";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -37,6 +38,51 @@ beforeEach(() => {
 afterEach(() => {
   file.close();
   rmSync(dir, { recursive: true, force: true });
+});
+it("previews monthly limits and carries positive amounts once without posting cash", () => {
+  const day = "2028-01-01";
+  const currency = "IDR" as const;
+  const month = "2028-01";
+  ledger.createAccount({id:"cash", name:"Cash", currency});
+  for (const category of ["food","coffee","transport"]) {
+    ledger.setBudget({category,currency,month:"2027-12",limit:100000});
+  }
+  ledger.setBudget({category:"transport",currency,month,limit:10});
+  ledger.setBudget({category:"other",currency:"USD",month:"2027-12",limit:1200});
+  ledger.post({kind:"income",account:"cash",date:"2027-10-01",currency,amount:500000,id:"salary"});
+  ledger.post({kind:"expense",account:"cash",date:"2027-12-31",currency,amount:150000,id:"buy",
+    splits:[{category:"food",amount:30000},{category:"coffee",amount:120000}]});
+  const before=ledger.read();
+  const prior=summarize(before,day,currency);
+  const partial={...before,events:before.events.map(e=>e.id==="salary"?{...e,date:"2027-10-02"}:e)};
+  expect(spendingHistory(partial,currency,month,day)).toHaveLength(2);
+  const history=spendingHistory(before,currency,month,day);
+  expect(history).toHaveLength(3);
+  expect(suggestedLimit(history,"food")).toBe(10000);
+  expect(spendingHistory(before,"USD",month,day)).toEqual([]);
+  expect(copyRows(before,month,currency,day,false).map(r=>r.carry)).toEqual([0,0]);
+  expect(()=>copyRows(before,month,currency,"2027-12-31",true)).toThrow();
+  const rows=copyRows(before,month,currency,day,true);
+  expect(rows).toHaveLength(2);
+  expect(rows.find(r=>r.category==="food")?.carry).toBe(70000);
+  expect(rows.find(r=>r.category==="coffee")?.carry).toBe(0);
+  const plan={action:"copyBudgets" as const,currency,month,rollover:true,rows};
+  expect(()=>ledger.wallet({...plan,rows:[rows[0],{...rows[1],carry:99}]},day)).toThrow();
+  expect(ledger.read()).toEqual(before);
+  ledger.wallet(plan,day);
+  expect(()=>ledger.wallet(plan,day)).toThrow();
+  const after=ledger.read();
+  expect(after.events).toEqual(before.events);
+  const summary=summarize(after,day,currency);
+  expect(summary.remainingBudget).toEqual(new Map([["coffee",100000],["food",170000],["transport",10]]));
+  for(const key of ["cash","netWorth","debt","cashFlow","reserveRequired","actualSpending","monthlyExpense"] as const)
+    expect(summary[key]).toEqual(prior[key]);
+});
+it("counts today, floors minor units and avoids rounding into a threshold",()=>{
+  expect(dailyBudget(1000,99,"2028-02-28")).toBe(450);
+  expect(dailyBudget(1000,99,"2027-02-28")).toBe(901);
+  expect(dailyBudget(1000,1100,"2027-01-01")).toBe(0);
+  expect([7999,8000,9999,10000].map(n=>budgetPercent(n,10000))).toEqual([79,80,99,100]);
 });
 it("persists one card obligation across retries, releases only linked reserves and rolls back invalid payments", () => {
   const clock = device();

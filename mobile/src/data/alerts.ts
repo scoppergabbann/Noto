@@ -103,7 +103,10 @@ export function alertFacts(book: Book, day: string, currency: Currency, enabled:
         .sort((a, b) => a.date.localeCompare(b.date))
     : [];
   const limits = enabled.includes("budgetAlerts")
-    ? [...s.remainingBudget].filter(([, n]) => n <= 0)
+    ? [...s.remainingBudget].filter(([category, left]) => {
+        const limit = (s.budgetSpent.get(category) ?? 0) + left;
+        return limit > 0 && left <= Math.floor(limit / 5);
+      })
     : [];
   return { periods: from ? periods : [], targets, bills, limits, from };
 }

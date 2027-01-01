@@ -155,9 +155,9 @@ export function ProtectedAmount({
   light,
 }: MoneyProps) {
   const { t, language } = useDemo();
-  const { totals } = useAccess();
+  const { totals, balancesHidden } = useAccess();
   const { width, fontScale } = useWindowDimensions();
-  if (!totals || !visible || minor === undefined) {
+  if (balancesHidden || !totals || !visible || minor === undefined) {
     return (
       <View
         accessible
@@ -194,6 +194,19 @@ export function ProtectedAmount({
     >
       {text}
     </Text>
+  );
+}
+
+export function BalanceGuard() {
+  const { t } = useDemo();
+  const { setBalancesHidden } = useAccess();
+  return (
+    <Card compact>
+      <Button style={ui.row} onPress={() => setBalancesHidden(false)} accessibilityLabel={t.revealBalances}>
+        <Icon name="hidden" tint={color.coffee} />
+        <Text style={ui.link}>{t.revealBalances}</Text>
+      </Button>
+    </Card>
   );
 }
 

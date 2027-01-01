@@ -53,6 +53,9 @@ export class CloudVault {
   }
   private controller?: AbortController;
   private failed = false;
+  private automaticRetry = 0;
+  private automaticFailures = 0;
+  private epoch = 0;
   private listeners = new Set<() => void>();
   private revision = 0;
   subscribe = (fn: () => void) => {
@@ -105,6 +108,8 @@ export class CloudVault {
     };
   }
   stop() {
+    this.epoch++;
+    this.automaticRetry = this.automaticFailures = 0;
     this.controller?.abort();
     this.controller = undefined;
     this.pending = undefined;
@@ -243,6 +248,7 @@ export class CloudVault {
       const daily = kind === "daily" ? localDigest(this.db, this.owner) : s.daily;
       const name = await this.upload(kind, s, send);
       this.put({ ...s, at: this.now(), files, daily, day: kind === "daily" ? day : s.day });
+      this.automaticRetry = this.automaticFailures = 0;
       return name;
     });
   }
@@ -251,8 +257,15 @@ export class CloudVault {
     this.pin(code);
     return this.saveKind("manual");
   }
+  autoDelay() {
+    const wait = this.automaticRetry - this.now();
+    return wait > 0 && wait <= 300000 ? wait : 0;
+  }
   async auto() {
-    if (this.disposed || !this.account.subject() || this.controller || this.current()) return;
+    const subject = this.account.subject();
+    const generation = this.epoch;
+    if (this.disposed || !subject || this.controller || this.current()) return;
+    if (this.autoDelay()) return;
     try {
       const s = this.state();
       if (!s?.auto) return;
@@ -273,7 +286,8 @@ export class CloudVault {
       const files = attachmentDigest(this.db, this.owner);
       if (files && files !== s.files) await this.saveKind("files");
     } catch {
-      if (this.account.subject()) {
+      if (generation === this.epoch && !this.disposed && this.account.subject() === subject) {
+        this.automaticRetry = this.now() + Math.min(300000, 30000 * 2 ** Math.min(this.automaticFailures++, 4));
         this.failed = true;
         this.emit();
       }

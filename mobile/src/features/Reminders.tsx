@@ -402,11 +402,11 @@ function Review({ totals, currency }: { totals: Totals; currency: Currency }) {
           onPress={() => show({ credit: "detail", currency, id: bill.id })}
         />
       ))}
-      {limits.map(([id]) => (
+      {limits.map(([id, left]) => (
         <Line
           key={id}
           label={t[customKey(id) ? id : (budgetCategories.find((k) => k === id) ?? "other")]}
-          hint={t.budgetAlerts}
+          hint={left < 0 ? t.overBudget : left === 0 ? t.budgetReached : t.nearLimit}
           onPress={() => show({ wallet: "budgets", currency })}
         />
       ))}

@@ -14,7 +14,7 @@ import {
 import { useAccess } from "../ui/access";
 import { useDemo } from "../ui/session";
 import { locale } from "../ui/copy";
-import { Button, Page, Card, ProtectedAmount } from "../ui/components";
+import { BalanceGuard, Button, Page, Card, ProtectedAmount } from "../ui/components";
 import { WalletArches } from "../ui/PortfolioArt";
 import { Icon } from "../ui/Art";
 import { color, radius, shadow, space, ui } from "../ui/theme";
@@ -38,7 +38,7 @@ export function Wallet() {
 }
 function Content({ totals }: { totals: Totals }) {
   const { currency, setCurrency } = useDemo();
-  const { lock } = useAccess();
+  const { lock, balancesHidden, setBalancesHidden } = useAccess();
   const [tab, setTab] = useRestoredState<(typeof tabs)[number]>("Wallet.tab", "overview");
   const [archived, setArchived] = useRestoredState("Wallet.archived", false);
   const { accounts, summary: s, book, day, money, t, show, language } = useWallet(totals, currency);
@@ -100,13 +100,15 @@ function Content({ totals }: { totals: Totals }) {
       ))}
     </Card>
   );
+  if (balancesHidden) return <Page title={t.wallet}><BalanceGuard /></Page>;
   return (
     <Page
       pageKey="Wallet"
       title={t.wallet}
       actions={
         <>
-          <Button accessibilityLabel={t.lockNow} onPress={lock}>
+          <Button accessibilityLabel={t.lockNow} onPress={lock}><Icon name="lock" size={18}/></Button>
+          <Button accessibilityLabel={t.maskLaunch} onPress={() => setBalancesHidden(true)}>
             <Icon name="eye" tint={color.coffee} size={21} />
           </Button>
           <Button

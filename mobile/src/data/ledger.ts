@@ -17,6 +17,7 @@ import {
   type Entry,
   type Fund,
 } from "../../../shared/finance";
+import { copyRows, type BudgetCopy } from "./smartBudget";
 import { demoBook, demoActivity, demoOwner as demoPrefix } from "./demo";
 import { atomic, migrate, type Database } from "./schema";
 import { previewGold } from "./gold";
@@ -202,6 +203,7 @@ export function validateBook(book: Book) {
 }
 
 export type WalletCommand =
+  | BudgetCopy
   | { action: "archive"; account: string; archived: boolean }
   | ({ action: "budget" } & Budget)
   | ({ id: string; date: string; amount: number; currency: Currency } & (
@@ -352,6 +354,27 @@ export class Ledger {
           owner,
           c.account,
         );
+        return;
+      }
+      if (c.action === "copyBudgets") {
+        const available = new Map(copyRows(book, c.month, c.currency, today, c.rollover)
+          .map(row => [row.category, row]));
+        check(c.rows.length > 0, "Empty copy");
+        const custom = customLabels(db, owner);
+        let sum = book.budgets.filter(b => b.month === c.month && b.currency === c.currency)
+          .reduce((n, b) => money(n + b.limit), 0);
+        for (const { category, base, carry } of c.rows) {
+          const row = available.get(category);
+          check(row && row.base === base && row.carry === carry, "Stale budget preview");
+          available.delete(category);
+          check(budgetCategories.some(k => k === category) ||
+            (customKey(category) && budgetParent(category) && custom?.[category] && !custom[category].archived),
+            "Invalid category");
+          const limit = money(base + carry);
+          check(limit <= 999999999999999, "Budget exceeds input precision");
+          sum = money(sum + limit);
+          writeBudget(db, owner, { month: c.month, currency: c.currency, category, limit });
+        }
         return;
       }
       if (c.action === "budget") {

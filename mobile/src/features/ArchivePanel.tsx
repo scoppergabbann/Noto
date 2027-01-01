@@ -20,11 +20,13 @@ export function ArchivePanel({
 }) {
   useSyncExternalStore(vault.subscribe, vault.snapshot);
   const { language, t } = useDemo();
-  const { wait, reloadData } = useAccess();
+  const { wait, reloadData, totals, sync } = useAccess();
   const { ready, busy, auto, at, failed } = vault.view();
   const [limit, setLimit] = useState(5);
   const [details, setDetails] = useState(false);
   const [rows, setRows] = useState<VaultItem[]>();
+  const history = [...(rows ?? [])].sort((a, b) => b.at - a.at);
+  const latest = history.find((r) => r.kind === "daily" || r.kind === "manual");
   const open = rows !== undefined;
   useLayoutEffect(() => {
     onArchive(open);
@@ -71,7 +73,7 @@ export function ArchivePanel({
     return () => clearTimeout(timer);
   }, [vault, preview]);
   useEffect(() => {
-    if (!key || (!ready && rows?.length)) return;
+    if (!key) return;
     const timeout = setTimeout(() => {
       setKey("");
       setPin((current) => (current === "connect" ? undefined : current));
@@ -107,10 +109,16 @@ export function ArchivePanel({
       if (pin === "connect") {
         await vault.connect(code, key);
         setKey("");
+        const available = await vault.list();
+        setRows(available);
         setDone(
-          id
-            ? "Kunci tersimpan di perangkat. Pilih Cadangkan sekarang untuk membuat salinan."
-            : "Key saved on device. Choose Back up now to create a copy.",
+          available.length
+            ? id
+              ? "Kunci terhubung. Pilih cadangan di riwayat dan periksa isinya sebelum memulihkan."
+              : "Key connected. Select a backup in history and review it before restoring."
+            : id
+              ? "Kunci tersimpan di perangkat. Pilih Cadangkan sekarang untuk membuat salinan."
+              : "Key saved on device. Choose Back up now to create a copy.",
         );
       }
       if (pin === "save") {
@@ -220,7 +228,18 @@ export function ArchivePanel({
                   value={String(preview.missing)}
                 />
                 {preview.count !== undefined && (
-                  <Line label={id ? "Transaksi" : "Transactions"} value={String(preview.count)} />
+                  <>
+                    {totals && (
+                      <Line
+                        label={id ? "Catatan di HP ini" : "Records on this device"}
+                        value={String(totals.activity.book.events.length)}
+                      />
+                    )}
+                    <Line
+                      label={id ? "Catatan di cadangan" : "Records in backup"}
+                      value={String(preview.count)}
+                    />
+                  </>
                 )}
               </View>
               {preview.count !== undefined && (
@@ -235,6 +254,18 @@ export function ArchivePanel({
                   ? "Noto menyimpan dan memeriksa cadangan pengaman sebelum pemulihan. Pemulihan penuh mengganti profil lokal dan mematikan sinkronisasi serta cadangan otomatis."
                   : "Noto verifies a safety copy first. A full restore replaces the local profile and turns off sync and automatic backups."}
               </Text>
+              {preview.matches && (
+                <Text style={ui.label}>
+                  {id ? "Isi cadangan sama dengan data lokal." : "Backup matches local data."}
+                </Text>
+              )}
+              {preview.count !== undefined && !preview.matches && sync?.view().queued && (
+                <Text accessibilityRole="alert" style={[ui.body, { color: color.negative }]}>
+                  {id
+                    ? "Ada perubahan yang masih mengantre. Pemulihan penuh akan mengganti data lokal dan menghapus antrean ini."
+                    : "Changes are still queued. A full restore replaces local data and clears this queue."}
+                </Text>
+              )}
               {preview.missing > 0 && (
                 <Action
                   title={
@@ -364,19 +395,19 @@ export function ArchivePanel({
                   {!rows.length && (
                     <Text style={ui.body}>{id ? "Belum ada cadangan." : "No backups yet."}</Text>
                   )}
-                  {[...rows]
-                    .sort((a, b) => b.at - a.at)
-                    .slice(0, limit)
-                    .map((r) => (
-                      <Line
-                        key={r.name}
-                        icon={r.kind === "safety" ? "shield" : "cloud"}
-                        label={labels[r.kind]}
-                        hint={date(r.at)}
-                        value={Math.ceil(r.size / 1024) + " KB"}
-                        onPress={() => void run(async () => setPreview(await vault.preview(r)))}
-                      />
-                    ))}
+                  {history.slice(0, limit).map((r) => (
+                    <Line
+                      key={r.name}
+                      icon={r.kind === "safety" ? "shield" : "cloud"}
+                      label={
+                        labels[r.kind] +
+                        (r === latest ? (id ? " · Profil terbaru" : " · Latest profile") : "")
+                      }
+                      hint={date(r.at)}
+                      value={Math.ceil(r.size / 1024) + " KB"}
+                      onPress={() => void run(async () => setPreview(await vault.preview(r)))}
+                    />
+                  ))}
                   {rows.length > limit && (
                     <Action title={t.moreRows} run={() => setLimit(limit + 5)} />
                   )}

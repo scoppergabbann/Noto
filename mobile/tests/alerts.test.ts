@@ -162,6 +162,13 @@ it("uses booked budget and stock observations without exposing a symbol to the d
   });
   expect(run(["budgetAlerts"])).toEqual(run(["targetAlerts", "budgetAlerts"]));
   expect(run(["budgetAlerts"])).toHaveLength(1);
+  const expense = book.events.pop()!;
+  if (expense.kind !== "expense") throw Error();
+  for (const amount of [799999, 800000, 999999, 1000000]) {
+    book.events.push({...expense, amount, splits:[{category:"food",amount}]});
+    expect(run(["budgetAlerts"])).toHaveLength(amount < 800000 ? 0 : 1);
+    book.events.pop();
+  }
 });
 it("asks only on demand, survives denial, rebuilds a missing queue and cancels only its own alarms", async () => {
   const service = createAlerts();

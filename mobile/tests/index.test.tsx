@@ -57,7 +57,8 @@ it("posts an initial purchase to the chosen bank with the automatic fee", async 
   await fireEvent.changeText(screen.getByLabelText("Nama sekuritas"), "Test Broker");
   await fireEvent.changeText(screen.getByLabelText("Jumlah lot"), "10");
   await fireEvent.changeText(screen.getByLabelText("Harga beli (Rp)"), "9000");
-  await fireEvent.changeText(screen.getByLabelText("Tanggal transaksi"),"20270130");
+  await press("Tanggal transaksi");
+  await fireEvent.press(screen.getByTestId("day-2027-01-30"));
   await tap("Tanpa rekening");
   await tap("Bank A");
   expect(screen.getByText("Rp13.500")).toBeVisible();
@@ -280,11 +281,13 @@ it("keeps the recent PIN session but requires confirmation after returning from 
   });
   const restore = jest.spyOn(cloud, "restore");
   await fireEvent.press(screen.getByText("Refresh history"));
-  expect(await screen.findAllByText("Manual")).toHaveLength(5);
+  expect(await screen.findAllByText(/^Manual(?: · Latest profile)?$/)).toHaveLength(5);
   await fireEvent.press(screen.getByText("Show more"));
-  expect(screen.getAllByText("Manual")).toHaveLength(6);
-  await fireEvent.press(screen.getAllByText("Manual")[0]);
+  expect(screen.getAllByText(/^Manual(?: · Latest profile)?$/)).toHaveLength(6);
+  await fireEvent.press(screen.getByText("Manual · Latest profile"));
   expect(preview).toHaveBeenCalledWith(expect.objectContaining({name:"test-5"}));
+  expect(await screen.findByText("Records on this device")).toBeVisible();
+  expect(screen.getByText("Records in backup")).toBeVisible();
   await fireEvent.press(await screen.findByText("Replace local profile"));
   expect(screen.getByText(/Local data will be replaced/)).toBeVisible();
   await fireEvent.press(screen.getByText("Cancel"));
@@ -391,6 +394,36 @@ it("updates the profile preview and locks from Security without changing the led
   await fireEvent.press(screen.getByText("Lock balances"));
   expect(() => device.summary()).toThrow();
 });
+
+it("keeps amounts, portfolios and charts hidden across tabs until explicitly shown", async () => {
+  await unlocked();
+  await press("Hide balances");
+  for (const tab of ["Wallet", "Activity", "Insights", "Home"]) {
+    await press(tab);
+    expect(screen.getByLabelText("Show balances")).toBeVisible();
+    expect(screen.queryAllByText(/Rp[0-9]|Bank A|28%/)).toHaveLength(0);
+    expect(screen.queryAllByLabelText(/Rp[0-9]|Bank A|28%/)).toHaveLength(0);
+    expect(screen.queryByTestId("budget-chart")).toBeNull();
+  }
+  await press("Add transaction");
+  await fireEvent.press(screen.getByText("Investment"));
+  expect(screen.getByText("Amount hidden")).toBeVisible();
+  expect(screen.queryByText("Gold")).toBeNull();
+  await press("Close");
+  await openExpense();
+  expect(screen.queryByLabelText("Templates")).toBeNull();
+  expect(screen.queryAllByText(/Rp[1-9]/)).toHaveLength(0);
+  await press("Close");
+  await press("Wallet");
+  await press("Show balances");
+  await fireEvent.press(screen.getByRole("tab", {name:"Assets"}));
+  expect(screen.getByText("Bank A")).toBeVisible();
+  await press("Hide balances");
+  expect(screen.queryByText("Bank A")).toBeNull();
+  await press("Home");
+  await press("Show balances");
+  expect(screen.getByTestId("budget-chart")).toBeVisible();
+}, 20000);
 
 it("keeps PIN protection and masks both home balances until revealed", async () => {
   await unlocked();
@@ -695,6 +728,48 @@ it("refreshes changes locally and hides all data if a read fails", async () => {
   expect(await screen.findByLabelText("Unlock balances")).toBeVisible();
 }, 15000);
 
+it("excludes the current month from averages when planning ahead", async () => {
+  await unlocked();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  await tap("Monthly budget");
+  await press("Next month");
+  await tap("Set budget");
+  expect(screen.queryByText("Use average")).toBeNull();
+});
+it("carries prior unused limits only after opting in and confirming", async () => {
+  device.enroll("demo", device.challenge(pin), pin);
+  device.preferences({language:"en"});
+  device.wallet({action:"budget",category:"transport",month:"2026-12",currency:"IDR",limit:50000});
+  await renderRouter("./app");
+  await switchToEnglishFromHome();
+  await press("Unlock balances");
+  await typePin();
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  await tap("Monthly budget");
+  await tap("Copy last month's limits");
+  const option=screen.getByRole("switch",{name:"Include unused amounts"});
+  expect(option.props.accessibilityState.checked).toBe(false);
+  await fireEvent.press(option);
+  await tap("Save copied limits");
+  expect(device.summary().activity.book.budgets).toContainEqual({
+    month:"2027-01",category:"transport",currency:"IDR",limit:100000,
+  });
+});
+it("previews next month without carrying an unfinished month or changing cash", async () => {
+  await unlocked();
+  const cash = device.summary().cash;
+  await fireEvent.press(screen.getByText("Monthly budget"));
+  await press("Next month");
+  const tap = async (label: string) => fireEvent.press(screen.getByText(label));
+  await tap("Copy last month's limits");
+  expect(screen.queryByText("Include unused amounts")).toBeNull();
+  expect(device.summary().activity.book.budgets.some(b=>b.month==="2027-02")).toBe(false);
+  await tap("Save copied limits");
+  expect(device.summary().activity.book.budgets).toContainEqual({
+    month:"2027-02",category:"food",currency:"IDR",limit:1000000,
+  });
+  expect(device.summary().cash).toBe(cash);
+});
 it("keeps all seven columns and the sixth week selectable in a narrow budget calendar", async () => {
   jest.mocked(useWindowDimensions).mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
   await unlocked();
@@ -811,6 +886,42 @@ it("reviews a transfer with a numeric keypad and applies only its fee to cash fl
   expect(screen.getByText(formatMoney(2500, "IDR", "en"))).toBeVisible();
 }, 20000);
 
+it("toggles a favorite with a long press without posting the draft", async () => {
+  await unlocked();
+  const before = device.summary().cash;
+  await openExpense();
+  await fireEvent(screen.getByText("Transport"), "longPress");
+  expect(device.summary().activity.favorites).toContain("transport");
+  await fireEvent(screen.getByText("★ Transport"), "longPress");
+  expect(device.summary().activity.favorites).not.toContain("transport");
+  expect(device.summary().cash).toBe(before);
+});
+
+it("offers merchant suggestions without applying them and warns before repeating a payment", async () => {
+  device.enroll("demo", device.challenge(pin), pin);
+  device.preferences({ language: "en" });
+  for (const [account, merchant] of [["bank-b", "Demo Kiosk"], ["bank-a", "Other Kiosk"]]) {
+    device.save({kind:"expense",account,id:randomUUID(),amount:15000,currency:"IDR",category:"food",merchant});
+  }
+  const before = device.summary().cash;
+  await renderRouter("./app");
+  await switchToEnglishFromHome();
+  await press("Unlock balances");
+  await typePin();
+  await openExpense();
+  await press("1");
+  await press("5");
+  await press("000");
+  await fireEvent.changeText(screen.getByLabelText("Merchant"), "demo kiosk");
+  await fireEvent.press(screen.getByText("Suggested category"));
+  await fireEvent.press(screen.getByText("Suggested account"));
+  await fireEvent.press(screen.getByText("Review transaction"));
+  expect(screen.getByText(/A similar transaction/)).toBeVisible();
+  expect(device.summary().cash).toBe(before);
+  await fireEvent.press(screen.getByText("Save as another transaction"));
+  expect(device.summary().cash).toBe(before-15000);
+}, 20000);
+
 it("keeps templates and merchant suggestions behind the PIN and duplicates only as a draft", async () => {
   await unlocked();
   await openExpense();
@@ -826,6 +937,8 @@ it("keeps templates and merchant suggestions behind the PIN and duplicates only 
   expect(device.summary().activity.templates).toHaveLength(1);
   await fireEvent.press(screen.getByText("Duplicate as draft"));
   expect(screen.getByDisplayValue("Private café")).toBeVisible();
+  await fireEvent.press(screen.getByText("Review transaction"));
+  expect(screen.getByText(/A similar transaction/)).toBeVisible();
   await press("Close");
   expect(device.summary().cash).toBe(27_995_000);
   await openExpense();
@@ -960,10 +1073,12 @@ it("adds an installment in Wallet and navigates to card, forecast and Activity",
     ["Payment day (1–31)", "25"],
     ["Purchase name", "Demo phone"],
     ["Amount", "12000000"],
-    ["First expense date (YYYY-MM-DD)", "2027-02-01"],
   ]) {
     await fireEvent.changeText(screen.getByLabelText(label), val);
   }
+  await press("First expense date");
+  await press("Next month");
+  await fireEvent.press(screen.getByTestId("day-2027-02-01"));
   await fireEvent.press(screen.getByText("Review impact"));
   await fireEvent.press(screen.getByText("Confirm purchase"));
   expect(screen.getByText("0 of 12 paid")).toBeVisible();
@@ -1297,9 +1412,12 @@ it("tracks a gold batch from assets through manual pricing, sale, and removal", 
   expect(screen.getByLabelText("Jumlah keping").props.keyboardType).toBe("number-pad");
   await fill("Jumlah keping", "10000");
   expect(screen.getByLabelText("Jumlah keping").props.value).toBe("10.000");
-  await fill("Tanggal beli (opsional)", "20270101");
-  expect(screen.getByLabelText("Tanggal beli (opsional)").props.value).toBe("2027-01-01");
-  await fill("Tanggal beli (opsional)", "");
+  await press("Tanggal beli (opsional)");
+  await fireEvent.press(screen.getByTestId("day-2027-01-01"));
+  expect(screen.getByLabelText("Tanggal beli (opsional)").props.accessibilityValue.text).toContain("2027");
+  await press("Tanggal beli (opsional)");
+  await tap("Clear date");
+  expect(screen.getByLabelText("Tanggal beli (opsional)").props.accessibilityValue.text).toBe("Choose date");
   await tap("2");
   await fill("Jumlah keping", "2");
   await fill("Harga beli per gram (Rp)", "2050000");
@@ -1324,12 +1442,19 @@ it("tracks a gold batch from assets through manual pricing, sale, and removal", 
   await tap("Riwayat");
   expect(screen.getByText("Riwayat kepemilikan awal dan pembelian")).toBeVisible();
   await tap("Koleksi");
+  await tap("Hapus");
+  expect(screen.getByText("Hapus kepemilikan?")).toBeVisible();
+  await tap("Batal");
+  expect(device.summary().wallet.gold.weightMg).toBe(4000);
   await tap("Nilai buyback");
   await tap("Jual emas");
   await fill("Harga jual aktual per gram (Rp)", "2440000");
-  await fill("Tanggal penjualan", "20270201");
+  await press("Tanggal penjualan");
+  await press("Next month");
+  await fireEvent.press(screen.getByTestId("day-2027-02-01"));
   expect(screen.queryByText("+Rp780.000")).toBeNull();
-  await fill("Tanggal penjualan",device.summary().day);
+  await press("Tanggal penjualan");
+  await tap("Today");
   expect(screen.getByText("+Rp780.000")).toBeVisible();
   await tap("Catat penjualan");
   expect(device.summary().wallet.gold.cost).toBe(4100000);
@@ -2240,6 +2365,32 @@ it("consumes only an empty Quick Add on cold launch and resume and drops intents
   expect(screen.queryByText("Tinjau transaksi")).toBeNull();
   expect(screen.getByText("Selamat datang di Noto")).toBeVisible();
 }, 30000);
+
+it("requires an explicit paying account on a QRIS scan before posting", async () => {
+  device.tools = {
+    takeQuick: () => null,
+    listen: () => () => {},
+    scan: async () => ({
+      status: "ok",
+      text: "Pembayaran QRIS Berhasil\n2027-01-29 08:15\nNama Merchant: Kios Demo\nTotal Pembayaran Rp25.000",
+    }),
+  };
+  await unlocked();
+  const before = device.summary().cash;
+  await openExpense();
+  await press("Scan receipt");
+  await fireEvent.press(screen.getByText("Take a photo"));
+  expect(await screen.findByDisplayValue("Kios Demo")).toBeVisible();
+  expect(screen.getByDisplayValue("08:15")).toBeVisible();
+  expect(screen.getByRole("button", {name:"Confirm expense"})).toBeDisabled();
+  expect(device.summary().cash).toBe(before);
+  await fireEvent.press(screen.getByText("Bank B"));
+  await fireEvent.press(screen.getByText("Confirm expense"));
+  expect(device.summary().cash).toBe(before - 25000);
+  expect(device.summary().activity.book.events).toContainEqual(expect.objectContaining({
+    account: "bank-b", merchant: "Kios Demo", time: "08:15", amount: 25000,
+  }));
+}, 20000);
 
 it("offers manual entry after camera denial without asking again for a recent PIN", async () => {
   const events=jest.spyOn(AppState,"addEventListener");

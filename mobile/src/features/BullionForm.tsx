@@ -338,12 +338,12 @@ export function BullionForm({
                   <View style={{ flexGrow: 1, flexBasis: 150 }}>
                     <Field
                       temporal="date"
+                      clearable
                       label="Tanggal beli (opsional)"
                       value={date}
                       set={setDate}
                       maxLength={10}
                     />
-                    <Text style={s.small}>YYYY-MM-DD</Text>
                   </View>
                 )}
               </View>

@@ -1,3 +1,4 @@
+import { budgetPercent, dailyBudget } from "../data/smartBudget";
 import { portfolioEnabled } from "../data/portfolio";
 import { useRouter } from "expo-router";
 import { ActivityRow } from "./Activity";
@@ -15,7 +16,7 @@ function Budget() {
   const { totals } = useAccess();
   const { t, language, show } = useDemo();
   const budget = totals?.budget;
-  const pct = budget && budget.limit > 0 ? Math.round((budget.used / budget.limit) * 100) : null;
+  const pct = budget && budget.limit > 0 ? budgetPercent(budget.used, budget.limit) : null;
   const month =
     totals &&
     new Intl.DateTimeFormat(locale[language], {
@@ -72,7 +73,7 @@ function Budget() {
                   styles.bar,
                   { width: `${Math.min(100, Math.max(0, pct))}%` },
                   pct >= 80 && styles.warning,
-                  budget.used > budget.limit && styles.excess,
+                  budget.used >= budget.limit && styles.excess,
                 ]}
               />
             </View>
@@ -81,6 +82,9 @@ function Budget() {
             {budget.used > budget.limit ? t.overBudget : t.left}{" "}
             {formatMoney(Math.abs(budget.limit - budget.used), "IDR", language)} /{" "}
             {formatMoney(budget.limit, "IDR", language)}
+          </Text>
+          <Text style={styles.meta}>
+            {t.dailyBudget} · {formatMoney(dailyBudget(budget.limit, budget.used, totals.day), "IDR", language)}
           </Text>
         </>
       )}
@@ -220,7 +224,7 @@ function Investments() {
 
 export function Home() {
   const { t, show } = useDemo();
-  const { totals, refresh } = useAccess();
+  const { totals, refresh, balancesHidden } = useAccess();
   const { width, fontScale } = useWindowDimensions();
   const stacked = (Math.min(width, 620) - 48) / fontScale < 302;
   const tones = {
@@ -273,6 +277,7 @@ export function Home() {
         ))}
       </View>
 
+      {!balancesHidden && <>
       {totals?.activity.reminders?.schedules.some((s) => !s.cancelled && s.next <= totals.day) && (
         <Button style={ui.row} onPress={() => show("reminders")}>
           <Icon name="calendar" tint={color.action} />
@@ -284,6 +289,7 @@ export function Home() {
       <Bills />
       <Activity />
       {portfolioEnabled() && <Investments />}
+      </>}
     </Page>
   );
 }

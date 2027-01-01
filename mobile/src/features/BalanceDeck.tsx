@@ -1,5 +1,4 @@
 import { portfolioEnabled } from "../data/portfolio";
-import { useState } from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { HomeScene } from "../ui/HomeScene";
 import { useRestoredState } from "../ui/resume";
@@ -12,10 +11,8 @@ import { color, font, radius, shadow, space, ui } from "../ui/theme";
 
 export function BalanceDeck() {
   const { t, show } = useDemo();
-  const { totals, lock } = useAccess();
+  const { totals, lock, balancesHidden: masked, setBalancesHidden } = useAccess();
   const { width, fontScale } = useWindowDimensions();
-  const [revealed, reveal] = useState(false);
-  const masked = !!totals?.settings.maskBalances && !revealed;
   const [worth, toggle] = useRestoredState("Home.worth", false);
   const metric = worth ? "netWorth" : "available";
   return (
@@ -30,12 +27,17 @@ export function BalanceDeck() {
       <View style={styles.topRow}>
         <Button
           style={[ui.row, styles.eye]}
-          accessibilityLabel={masked ? t.revealBalances : totals ? t.lockNow : t.unlock}
-          onPress={() => (masked ? reveal(true) : totals ? lock() : show("privacy"))}
+          accessibilityLabel={masked ? t.revealBalances : totals ? t.maskLaunch : t.unlock}
+          onPress={() => (totals ? setBalancesHidden(!masked) : show("privacy"))}
         >
           <Text style={styles.label}>{worth ? t.netWorth : t.balanceTitle}</Text>
           <Icon name={totals && !masked ? "eye" : "hidden"} size={19} tint={color.cream} />
         </Button>
+        {!!totals && (
+          <Button accessibilityLabel={t.lockNow} onPress={lock}>
+            <Icon name="lock" size={18} tint={color.cream} />
+          </Button>
+        )}
         {!!totals && !masked && (
           <Button accessibilityLabel={t.explain} onPress={() => show(metric)}>
             <View style={styles.info}>
@@ -145,7 +147,7 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.32 },
   info: { ...ui.center, width: 26, height: 26, borderRadius: 13, backgroundColor: "#493628" },
   topRow: { ...ui.row, justifyContent: "space-between", marginRight: -10, marginTop: -2 },
-  eye: { maxWidth: "78%", gap: 13 },
+  eye: { flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 8 },
   label: { fontSize: 14, flexShrink: 1, fontFamily: font.body, color: color.cream },
   line: { ...ui.row, flexWrap: "wrap", justifyContent: "space-between" },
   total: { borderTopWidth: 1, borderColor: color.line, paddingTop: 12 },

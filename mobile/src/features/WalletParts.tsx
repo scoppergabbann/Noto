@@ -1,3 +1,4 @@
+import { DateField } from "./DateField";
 import { useRef, useState } from "react";
 import {
   View,
@@ -216,6 +217,7 @@ export function Field({
   formatIdr = false,
   grouped = false,
   temporal,
+  clearable,
   decimal = false,
   multiline = false,
   maxLength,
@@ -228,10 +230,13 @@ export function Field({
   formatIdr?: boolean;
   grouped?: boolean;
   temporal?: Temporal;
+  clearable?: boolean;
   decimal?: boolean;
   multiline?: boolean;
   maxLength?: number;
 }) {
+  if (temporal === "date")
+    return <DateField label={label} value={value} set={set} clearable={clearable} />;
   return (
     <View style={styles.stack}>
       <Text style={ui.label}>{label}</Text>

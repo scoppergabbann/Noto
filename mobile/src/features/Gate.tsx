@@ -49,6 +49,7 @@ export function Gate({ children }: { children: ReactNode }) {
   const startGoogle = useRef(false);
   const [delivery, setDelivery] = useState<Delivery>("alertsOff");
   const [state, setState] = useState<State>({ view: "boot" });
+  const [maskOverride, setMaskOverride] = useState<boolean>();
   const [splashDone, setSplashDone] = useState(false);
   const finishSplash = useCallback(() => setSplashDone(true), []);
   const [retry, setRetry] = useState(0);
@@ -67,6 +68,7 @@ export function Gate({ children }: { children: ReactNode }) {
     let device: LocalAccess | undefined;
     let away = AppState.currentState === "background" || AppState.currentState === "inactive";
     function hide() {
+      setMaskOverride(current => current || undefined);
       startGoogle.current = false;
       if (!away && device?.receipts.ready) device.receipts.clear();
       if(!away && device?.sessionOpen) {
@@ -304,6 +306,7 @@ export function Gate({ children }: { children: ReactNode }) {
     );
   const { profile, totals } = state;
   function lock() {
+    setMaskOverride(current => current || undefined);
     setResumeUI(new Resume());
     blockCapture();
     device.lock();
@@ -311,6 +314,7 @@ export function Gate({ children }: { children: ReactNode }) {
     setState({ view: "home", device, profile, totals: null });
   }
   function exit(switching: boolean, resetPin?: string) {
+    setMaskOverride(undefined);
     setResumeUI(new Resume());
     startGoogle.current = false;
     blockCapture();
@@ -330,6 +334,8 @@ export function Gate({ children }: { children: ReactNode }) {
     }
   }
   const access: Access = {
+    balancesHidden: !!totals && (maskOverride ?? !!totals.settings.maskBalances),
+    setBalancesHidden: setMaskOverride,
     scan:
       device.tools && totals && !capture.enabled && !capture.pending
         ? (source) => {
@@ -394,6 +400,7 @@ export function Gate({ children }: { children: ReactNode }) {
     reset: (pin) => exit(false, pin),
     preferences(update) {
       device.preferences(update);
+      if (update.maskBalances !== undefined) setMaskOverride(undefined);
       if (update.language) setLanguage(update.language);
       if (update.currency) setCurrency(update.currency);
       reload();
